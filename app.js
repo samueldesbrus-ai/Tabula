@@ -129,10 +129,11 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#feuil
 /* ---------- vitrine ---------- */
 let notes = {};
 function etoilesHTML(jeu) {
-  const n = notes[jeu] || { moyenne: 0, votes: 0, mienne: 0 };
-  const val = n.mienne || Math.round(n.moyenne);
-  return `${[1, 2, 3, 4, 5].map(i => `<button type="button" data-note="${i}" class="${i <= val ? 'on' : ''}" aria-label="Noter ${i} sur 5">★</button>`).join('')}
-    <small>${n.votes ? `${String(n.moyenne).replace('.', ',')} · ${n.votes} avis` : 'Pas encore noté'}</small>`;
+  const n = notes[jeu] || { moyenne: 0, votes: 0, mienne: 0, ecrits: 0 };
+  const val = Math.round(n.moyenne);
+  return `<button type="button" class="etoiles-btn" data-donner="${jeu}" aria-label="Donner mon avis">${[1, 2, 3, 4, 5].map(i => `<span class="${i <= val ? 'on' : ''}">★</span>`).join('')}</button>
+    <small>${n.votes ? `${String(n.moyenne).replace('.', ',')} · ${n.votes} note${n.votes > 1 ? 's' : ''}` : 'Pas encore noté'}</small>
+    <button type="button" class="lien-avis" data-lire="${jeu}">${n.ecrits ? `Lire les avis (${n.ecrits})` : 'Donner mon avis'}</button>`;
 }
 function dessinerJeux() {
   $('#jeux').innerHTML = JEUX.map(j => `
@@ -142,9 +143,9 @@ function dessinerJeux() {
         <div class="jeu-titre"><img src="${j.icone}" alt=""><h3>${j.nom}</h3></div>
         <p>${j.pitch}</p>
         <div class="jeu-infos">${j.infos.map(i => `<span class="pastille">${i}</span>`).join('')}</div>
-        <div class="etoiles" data-etoiles="${j.id}" title="Ta note">${etoilesHTML(j.id)}</div>
+        <div class="etoiles" data-etoiles="${j.id}">${etoilesHTML(j.id)}</div>
         <div class="jeu-bas">
-          <a class="btn plein" href="${j.url}" target="_blank" rel="noopener">Jouer</a>
+          <a class="btn plein" href="#jouer/${j.id}">▶ Jouer</a>
           <a class="btn" href="#forum/${j.id}">En parler</a>
         </div>
       </div>
@@ -155,15 +156,112 @@ function dessinerJeux() {
   });
 }
 function majEtoiles() { document.querySelectorAll('[data-etoiles]').forEach(el => el.innerHTML = etoilesHTML(el.dataset.etoiles)); }
-document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-note]'); if (!b) return;
-  const jeu = b.closest('[data-etoiles]').dataset.etoiles, note = +b.dataset.note;
-  try {
-    const r = await api('/api/note', { jeu, note, uid });
-    notes[jeu] = { moyenne: r.moyenne, votes: r.votes, mienne: r.mienne };
-    majEtoiles(); toast(`Merci ! Tu as donné ${note} étoile${note > 1 ? 's' : ''}`);
-  } catch (err) { toast(err.message || 'Note impossible pour le moment'); }
+document.addEventListener('click', e => {
+  const d = e.target.closest('[data-donner]'); if (d) return donnerAvis(d.dataset.donner);
+  const l = e.target.closest('[data-lire]'); if (l) return (notes[l.dataset.lire]?.ecrits ? lireAvis : donnerAvis)(l.dataset.lire);
 });
+const etoilesTexte = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+
+/* ---------- avis : lire et donner ---------- */
+async function lireAvis(jeu) {
+  const j = JEUX.find(x => x.id === jeu);
+  feuille(`<div class="poignee"></div><h3>Avis sur ${j.nom}</h3><div class="sujets"><div class="squelette"></div></div>`);
+  let r; try { r = await api(`/api/avis?jeu=${jeu}&uid=${uid}`); } catch (e) { toast(e.message); return fermerFeuille(); }
+  if ($('#feuille').hidden) return;
+  const max = Math.max(1, ...r.repartition);
+  feuille(`
+    <div class="poignee"></div>
+    <h3>Avis sur ${j.nom}</h3>
+    <div class="avis-resume">
+      <div class="avis-moy"><b>${r.votes ? String(r.moyenne).replace('.', ',') : '–'}</b><span class="avis-et">${etoilesTexte(Math.round(r.moyenne))}</span><small>${r.votes} note${r.votes > 1 ? 's' : ''}</small></div>
+      <div class="avis-barres">${[5, 4, 3, 2, 1].map(k => `<div><span>${k}</span><i><em style="width:${r.repartition[k - 1] / max * 100}%"></em></i></div>`).join('')}</div>
+    </div>
+    <button class="btn plein" id="f-donner" style="width:100%;margin:6px 0 22px">${r.mien ? 'Modifier mon avis' : 'Donner mon avis'}</button>
+    <div class="avis-liste">${r.avis.length ? r.avis.map(a => `
+      <div class="avis">
+        <img class="av" src="${avSrc(a.avatar)}" alt="">
+        <div>
+          <div class="message-tete"><b>${esc(a.auteur)}</b>${a.moi ? '<span class="moi-badge">toi</span>' : ''}<span class="avis-et petit">${etoilesTexte(a.note)}</span><time>${depuis(a.maj)}</time></div>
+          <div class="texte">${lier(a.texte)}</div>
+          ${codeAdmin ? `<button class="btn petit danger" data-suppr-avis="${a.id}" style="margin-top:8px">Retirer le texte</button>` : ''}
+        </div>
+      </div>`).join('') : '<p class="aide" style="text-align:center">Pas encore d\u2019avis écrit. Lance-toi !</p>'}</div>`, el => {
+    el.querySelector('#f-donner').onclick = () => donnerAvis(jeu, r.mien);
+    el.querySelectorAll('[data-suppr-avis]').forEach(b => b.onclick = () => adminAction('/api/admin/supprimer', { type: 'avis', id: +b.dataset.supprAvis }, () => { rafraichirNotes(); lireAvis(jeu); }));
+  });
+}
+
+async function donnerAvis(jeu, mien) {
+  const j = JEUX.find(x => x.id === jeu);
+  if (mien === undefined) { try { mien = (await api(`/api/avis?jeu=${jeu}&uid=${uid}`)).mien; } catch { mien = null; } }
+  let note = mien?.note || notes[jeu]?.mienne || 0;
+  feuille(`
+    <div class="poignee"></div>
+    <h3>Ton avis sur ${j.nom}</h3>
+    <p class="chapo">Une note, et si tu veux, quelques mots pour les autres joueurs.</p>
+    <div class="choix-etoiles" role="radiogroup" aria-label="Ta note">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-n="${i}" aria-label="${i} sur 5">★</button>`).join('')}</div>
+    <label class="champ"><span>Ton avis <span style="font-weight:500">(facultatif)</span></span><textarea id="f-avis" rows="4" maxlength="600" placeholder="Ce que tu as aimé, ce qui t\u2019a manqué…">${esc(mien?.texte || '')}</textarea></label>
+    <p class="aide" style="margin:-10px 0 16px">${moi.pseudo ? `Publié en tant que <b>${esc(moi.pseudo)}</b>.` : 'Pour publier un avis écrit, tu choisiras un pseudo.'}</p>
+    <div class="feuille-bas"><button class="btn" data-fermer>Annuler</button><button class="btn plein" id="f-pub">Publier</button></div>`, el => {
+    const maj = () => el.querySelectorAll('[data-n]').forEach(b => b.classList.toggle('on', +b.dataset.n <= note));
+    el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { note = +b.dataset.n; maj(); });
+    maj();
+    el.querySelector('#f-pub').onclick = async () => {
+      if (!note) return toast('Choisis d\u2019abord une note');
+      const texte = el.querySelector('#f-avis').value.trim();
+      const envoyer = async () => {
+        try {
+          const r = await api('/api/note', { jeu, note, texte, uid, auteur: moi.pseudo, avatar: moi.avatar });
+          notes[jeu] = { moyenne: r.moyenne, votes: r.votes, ecrits: r.ecrits, mienne: r.mienne };
+          majEtoiles(); fermerFeuille(); toast('Merci pour ton avis !');
+        } catch (e) { toast(e.message); }
+      };
+      if (texte && !moi.pseudo) { const t = texte; return ouvrirProfil(() => donnerAvis(jeu, { note, texte: t })); }
+      envoyer();
+    };
+  });
+}
+async function rafraichirNotes() { try { await chargerAccueil(); } catch {} }
+
+/* ---------- jouer sans quitter Tabula ---------- */
+let lecteurJeu = null;
+function ouvrirLecteur(id) {
+  const j = JEUX.find(x => x.id === id); if (!j) return;
+  if (lecteurJeu === id) return;
+  fermerLecteur(true);
+  lecteurJeu = id;
+  const el = document.createElement('div');
+  el.className = 'lecteur'; el.id = 'lecteur';
+  el.innerHTML = `<iframe src="${j.url}" title="${j.nom}" allow="fullscreen; autoplay; gamepad; screen-wake-lock; clipboard-write; microphone" allowfullscreen></iframe>
+    <div class="lecteur-charge"><img src="${j.icone}" alt=""><span>${j.nom}</span></div>
+    <button type="button" class="lecteur-retour" id="lecteur-retour" aria-label="Revenir à Tabula"><span>‹</span><b>Tabula</b></button>`;
+  document.body.appendChild(el);
+  document.body.classList.add('en-jeu');
+  el.querySelector('iframe').addEventListener('load', () => el.classList.add('pret'), { once: true });
+  setTimeout(() => el.classList.add('pret'), 6000);
+  // le bouton retour : déplaçable (pour ne rien cacher du jeu), confirmation au premier toucher
+  const b = el.querySelector('#lecteur-retour');
+  const y0 = memo.get('retourY', 0.5); b.style.top = `calc(${y0 * 100}% - 26px)`;
+  let drag = null, confirme = 0;
+  b.addEventListener('pointerdown', e => { drag = { y: e.clientY, top: b.offsetTop, bouge: false }; b.setPointerCapture(e.pointerId); });
+  b.addEventListener('pointermove', e => {
+    if (!drag) return; const dy = e.clientY - drag.y; if (Math.abs(dy) > 6) drag.bouge = true;
+    if (drag.bouge) b.style.top = Math.max(8, Math.min(innerHeight - 60, drag.top + dy)) + 'px';
+  });
+  b.addEventListener('pointerup', () => {
+    if (!drag) return; const bouge = drag.bouge; drag = null;
+    if (bouge) { memo.set('retourY', (b.offsetTop + 26) / innerHeight); return; }
+    if (Date.now() - confirme < 3000) { history.length > 1 && location.hash.startsWith('#jouer') ? history.back() : (location.hash = 'jeux'); return; }
+    confirme = Date.now(); b.classList.add('confirme'); b.querySelector('b').textContent = 'Quitter ?';
+    setTimeout(() => { b.classList.remove('confirme'); b.querySelector('b').textContent = 'Tabula'; }, 3000);
+  });
+}
+function fermerLecteur(silence) {
+  const el = $('#lecteur'); if (!el) { lecteurJeu = null; return; }
+  el.remove(); lecteurJeu = null; document.body.classList.remove('en-jeu');
+  if (!silence) rafraichirNotes();
+}
+
 function ambiance(img) { $('#halo').style.backgroundImage = `url(${img})`; }
 
 /* ---------- forum : routes ---------- */
@@ -173,6 +271,8 @@ let accueil = null;
 async function route() {
   const h = decodeURIComponent(location.hash.slice(1));
   const [page, a] = h.split('/');
+  if (page === 'jouer') { ouvrirLecteur(a); if (!vue().innerHTML) pageAccueilForum(); return; }
+  if (lecteurJeu) fermerLecteur();
   if (page === 'forum' && a && SALONS.some(s => s.id === a)) return pageSalon(a, true);
   if (page === 'sujet' && /^\d+$/.test(a || '')) return pageSujet(+a, true);
   if (page === 'forum' || page === 'jeux' || page === '') { pageAccueilForum(); if (page) document.getElementById(page)?.scrollIntoView(); }

@@ -21,7 +21,7 @@ export const AVATARS = ['braise', 'lueur', 'loup-garou', 'voyante', 'sorciere', 
 
 const DELAI_MESSAGE = 15e3;   // 15 s entre deux messages d'un même appareil
 const DELAI_SUJET = 60e3;     // 1 min entre deux sujets
-const MAX_TITRE = 90, MAX_TEXTE = 2000, MAX_PSEUDO = 20;
+const MAX_TITRE = 90, MAX_TEXTE = 2000, MAX_PSEUDO = 20, MAX_AVIS = 600;
 
 const propre = (t, n) => String(t ?? '').replace(/\u0000/g, '').replace(/\r\n?/g, '\n').replace(/\n{4,}/g, '\n\n\n').trim().slice(0, n);
 const uidValide = u => typeof u === 'string' && /^[a-z0-9]{12,40}$/i.test(u);
@@ -52,6 +52,10 @@ export class Forum {
       CREATE TABLE IF NOT EXISTS notes (jeu TEXT, uid TEXT, note INTEGER, PRIMARY KEY (jeu, uid));
       CREATE TABLE IF NOT EXISTS limites (cle TEXT PRIMARY KEY, t INTEGER);
     `);
+    // les avis écrits (ajoutés après coup à la table des notes)
+    for (const col of ['texte TEXT', 'auteur TEXT', 'avatar TEXT', 'maj INTEGER']) {
+      try { this.sql.exec(`ALTER TABLE notes ADD COLUMN ${col}`); } catch (e) { /* déjà là */ }
+    }
   }
 
   rows(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
@@ -70,7 +74,8 @@ export class Forum {
       else if (m === 'POST' && p === '/api/sujets') r = this.nouveauSujet(body, ip);
       else if (m === 'POST' && /^\/api\/sujets\/\d+\/messages$/.test(p)) r = this.repondre(+p.split('/')[3], body, ip);
       else if (m === 'POST' && p === '/api/reaction') r = this.reagir(body);
-      else if (m === 'POST' && p === '/api/note') r = this.noter(body);
+      else if (m === 'POST' && p === '/api/note') r = this.noter(body, ip);
+      else if (m === 'GET' && p === '/api/avis') r = this.avis(url.searchParams.get('jeu'), url.searchParams.get('uid'));
       else if (m === 'POST' && p === '/api/admin/verifier') r = admin ? { ok: true } : { erreur: 'Code incorrect' };
       else if (m === 'POST' && p === '/api/admin/supprimer') r = admin ? this.supprimer(body) : { erreur: 'Code incorrect' };
       else if (m === 'POST' && p === '/api/admin/epingler') r = admin ? this.epingler(body) : { erreur: 'Code incorrect' };
@@ -114,9 +119,8 @@ export class Forum {
     }
     const notes = {};
     for (const j of JEUX) {
-      const n = this.one('SELECT AVG(note) AS moy, COUNT(*) AS n FROM notes WHERE jeu = ?', j);
       const mienne = uidValide(uid) ? this.one('SELECT note FROM notes WHERE jeu = ? AND uid = ?', j, uid) : null;
-      notes[j] = { moyenne: n.moy ? Math.round(n.moy * 10) / 10 : 0, votes: n.n, mienne: mienne ? mienne.note : 0 };
+      notes[j] = { ...this.stats(j), mienne: mienne ? mienne.note : 0 };
     }
     const recents = this.rows(`SELECT id, salon, titre, etiquette, auteur, avatar, maj, nb FROM sujets ORDER BY maj DESC LIMIT 5`);
     return { salons, notes, recents };
@@ -195,12 +199,42 @@ export class Forum {
     return { ok: true, n, moi: !deja };
   }
 
-  noter(b) {
+  stats(jeu) {
+    const n = this.one('SELECT AVG(note) AS moy, COUNT(*) AS n FROM notes WHERE jeu = ?', jeu);
+    const ecrits = this.one("SELECT COUNT(*) AS n FROM notes WHERE jeu = ? AND texte IS NOT NULL AND texte != ''", jeu).n;
+    return { moyenne: n.moy ? Math.round(n.moy * 10) / 10 : 0, votes: n.n, ecrits };
+  }
+
+  noter(b, ip) {
     const note = Math.round(+b.note);
     if (!uidValide(b.uid) || !JEUX.includes(b.jeu) || !(note >= 1 && note <= 5)) return { erreur: 'Note impossible' };
-    this.sql.exec('INSERT OR REPLACE INTO notes (jeu, uid, note) VALUES (?,?,?)', b.jeu, b.uid, note);
-    const n = this.one('SELECT AVG(note) AS moy, COUNT(*) AS n FROM notes WHERE jeu = ?', b.jeu);
-    return { ok: true, moyenne: Math.round(n.moy * 10) / 10, votes: n.n, mienne: note };
+    const texte = propre(b.texte, MAX_AVIS);
+    let auteur = null, avatar = null;
+    if (texte) {
+      const a = this.auteur(b); if (a.erreur) return a;
+      auteur = a.auteur; avatar = a.avatar;
+      const avant = this.one('SELECT texte FROM notes WHERE jeu = ? AND uid = ?', b.jeu, b.uid);
+      if (!avant || avant.texte !== texte) {
+        const attente = this.freine(['a:' + b.uid, 'a:' + ip], DELAI_MESSAGE);
+        if (attente) return { erreur: `Patiente ${attente} s avant de publier un autre avis` };
+      }
+    }
+    this.sql.exec('INSERT OR REPLACE INTO notes (jeu, uid, note, texte, auteur, avatar, maj) VALUES (?,?,?,?,?,?,?)',
+      b.jeu, b.uid, note, texte || null, auteur, avatar, Date.now());
+    return { ok: true, ...this.stats(b.jeu), mienne: note };
+  }
+
+  avis(jeu, uid) {
+    if (!JEUX.includes(jeu)) return { erreur: 'Jeu inconnu' };
+    const rep = [0, 0, 0, 0, 0];
+    for (const r of this.rows('SELECT note, COUNT(*) AS n FROM notes WHERE jeu = ? GROUP BY note', jeu)) rep[r.note - 1] = r.n;
+    const liste = this.rows(`SELECT rowid AS id, note, texte, auteur, avatar, maj, uid FROM notes
+      WHERE jeu = ? AND texte IS NOT NULL AND texte != '' ORDER BY maj DESC LIMIT 200`, jeu);
+    const mien = uidValide(uid) ? this.one('SELECT note, texte FROM notes WHERE jeu = ? AND uid = ?', jeu, uid) : null;
+    return {
+      ...this.stats(jeu), repartition: rep, mien: mien ? { note: mien.note, texte: mien.texte || '' } : null,
+      avis: liste.map(a => ({ id: a.id, note: a.note, texte: a.texte, auteur: a.auteur, avatar: a.avatar, maj: a.maj, moi: a.uid === uid })),
+    };
   }
 
   supprimer(b) {
@@ -221,6 +255,7 @@ export class Forum {
       this.sql.exec('UPDATE sujets SET nb = MAX(1, nb - 1) WHERE id = ?', m.sujet);
       return { ok: true };
     }
+    if (b.type === 'avis') { this.sql.exec("UPDATE notes SET texte = NULL WHERE rowid = ?", +b.id); return { ok: true }; }
     return { erreur: 'Type inconnu' };
   }
 
