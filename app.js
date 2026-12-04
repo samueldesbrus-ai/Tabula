@@ -34,8 +34,11 @@ const AVATARS = [
   { groupe: 'Lucioles', liste: [['braise', 'Braise'], ['lueur', 'Lueur']] },
   { groupe: 'Mala Luna', liste: [['loup-garou', 'Loup-garou'], ['voyante', 'Voyante'], ['sorciere', 'Sorcière'], ['petite-fille', 'Petite fille'], ['chasseur', 'Chasseur'], ['cupidon', 'Cupidon']] },
   { groupe: 'Ex Ruinis', liste: [['prince', 'Prince'], ['chasseresse', 'Chasseresse'], ['corvin', 'Baron Corvin'], ['forgeron', 'Forgeron'], ['ours', 'Ours'], ['sergent', 'Sergent']] },
+  { groupe: 'Les habitués', liste: [['capitaine-calypso', 'Capitaine Calypso'], ['jardinier-mousse', 'Jardinier Mousse'], ['duchesse-zaza', 'Duchesse Zaza'], ['livreur-eclair', 'Livreur Éclair'], ['cheffe-mijote', 'Cheffe Mijote'], ['roi-sieste', 'Roi Sieste'], ['punk-myrtille', 'Punk Myrtille'], ['professeur-biscotte', 'Professeur Biscotte'], ['nageuse-corail', 'Nageuse Corail'], ['diva-disco', 'Diva Disco']] },
+  { groupe: 'La ménagerie', liste: [['renard-canaillou', 'Renard Canaillou'], ['axolotl-bulle', 'Axolotl Bulle'], ['chouette-brume', 'Chouette Brume'], ['carlin-gaston', 'Carlin Gaston'], ['capybara-zen', 'Capybara Zen'], ['grenouille-gigi', 'Grenouille Gigi'], ['ratonne-fripouille', 'Ratonne Fripouille'], ['poulpe-pop', 'Poulpe Pop'], ['bouc-fanfaron', 'Bouc Fanfaron'], ['gecko-zigzag', 'Gecko Zigzag']] },
+  { groupe: 'Les extraordinaires', liste: [['astronaute-nova', 'Astronaute Nova'], ['robot-tic', 'Robot Tic'], ['fantome-polisson', 'Fantôme Polisson'], ['alien-gombo', 'Alien Gombo'], ['champion-meteore', 'Champion Météore'], ['detective-minuit', 'Détective Minuit'], ['vampire-prune', 'Vampire Prune'], ['champignon-moko', 'Champignon Moko'], ['rockeuse-volt', 'Rockeuse Volt'], ['reine-givree', 'Reine Givrée']] },
 ];
-const AV_V = 2;
+const AV_V = 3;
 const avSrc = a => `img/av/${a || 'lueur'}.webp?v=${AV_V}`;
 
 /* ---------- petit stockage local (pseudo, avatar, identifiant d'appareil, code admin) ---------- */

@@ -17,7 +17,8 @@ export const JEUX = ['lucioles', 'mala-luna', 'ex-ruinis'];
 export const ETIQUETTES = ['', 'bug', 'idee', 'bravo', 'question'];
 export const EMOJIS = ['❤️', '😂', '🔥', '👍'];
 export const AVATARS = ['braise', 'lueur', 'loup-garou', 'voyante', 'sorciere', 'petite-fille', 'chasseur', 'cupidon',
-  'prince', 'chasseresse', 'corvin', 'forgeron', 'ours', 'sergent'];
+  'prince', 'chasseresse', 'corvin', 'forgeron', 'ours', 'sergent',
+  'capitaine-calypso', 'jardinier-mousse', 'duchesse-zaza', 'livreur-eclair', 'cheffe-mijote', 'roi-sieste', 'punk-myrtille', 'professeur-biscotte', 'nageuse-corail', 'diva-disco', 'renard-canaillou', 'axolotl-bulle', 'chouette-brume', 'carlin-gaston', 'capybara-zen', 'grenouille-gigi', 'ratonne-fripouille', 'poulpe-pop', 'bouc-fanfaron', 'gecko-zigzag', 'astronaute-nova', 'robot-tic', 'fantome-polisson', 'alien-gombo', 'champion-meteore', 'detective-minuit', 'vampire-prune', 'champignon-moko', 'rockeuse-volt', 'reine-givree'];
 
 const DELAI_MESSAGE = 15e3;   // 15 s entre deux messages d'un même appareil
 const DELAI_SUJET = 60e3;     // 1 min entre deux sujets
