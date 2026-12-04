@@ -1,0 +1,233 @@
+// Tabula — serveur du forum (Cloudflare Worker + Durable Object SQLite).
+// Un seul « Forum » garde tout : salons, sujets, messages, réactions, notes des jeux.
+// Pas de compte : chaque appareil tire un identifiant au hasard (uid) et choisit pseudo + avatar.
+// Modération : le code admin (secret ADMIN_CODE) permet de supprimer et d'épingler.
+
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Admin',
+};
+const json = (o, status = 200) => new Response(JSON.stringify(o), {
+  status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+});
+
+export const SALONS = ['lucioles', 'mala-luna', 'ex-ruinis', 'taverne'];
+export const JEUX = ['lucioles', 'mala-luna', 'ex-ruinis'];
+export const ETIQUETTES = ['', 'bug', 'idee', 'bravo', 'question'];
+export const EMOJIS = ['❤️', '😂', '🔥', '👍'];
+export const AVATARS = ['braise', 'lueur', 'loup-garou', 'voyante', 'sorciere', 'petite-fille', 'chasseur', 'cupidon',
+  'prince', 'chasseresse', 'corvin', 'forgeron', 'ours', 'sergent'];
+
+const DELAI_MESSAGE = 15e3;   // 15 s entre deux messages d'un même appareil
+const DELAI_SUJET = 60e3;     // 1 min entre deux sujets
+const MAX_TITRE = 90, MAX_TEXTE = 2000, MAX_PSEUDO = 20;
+
+const propre = (t, n) => String(t ?? '').replace(/\u0000/g, '').replace(/\r\n?/g, '\n').replace(/\n{4,}/g, '\n\n\n').trim().slice(0, n);
+const uidValide = u => typeof u === 'string' && /^[a-z0-9]{12,40}$/i.test(u);
+
+export default {
+  async fetch(req, env) {
+    if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
+    const url = new URL(req.url);
+    if (url.pathname === '/') return json({ site: 'Tabula', forum: true });
+    if (url.pathname.startsWith('/api/')) return env.FORUM.get(env.FORUM.idFromName('forum')).fetch(req);
+    return json({ erreur: 'introuvable' }, 404);
+  },
+};
+
+export class Forum {
+  constructor(ctx, env) {
+    this.ctx = ctx; this.env = env; this.sql = ctx.storage.sql;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS sujets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, salon TEXT NOT NULL, titre TEXT NOT NULL, etiquette TEXT DEFAULT '',
+        auteur TEXT, avatar TEXT, uid TEXT, cree INTEGER, maj INTEGER, epingle INTEGER DEFAULT 0, nb INTEGER DEFAULT 1);
+      CREATE INDEX IF NOT EXISTS sujets_salon ON sujets(salon, epingle, maj);
+      CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, sujet INTEGER NOT NULL, texte TEXT NOT NULL,
+        auteur TEXT, avatar TEXT, uid TEXT, cree INTEGER);
+      CREATE INDEX IF NOT EXISTS messages_sujet ON messages(sujet, id);
+      CREATE TABLE IF NOT EXISTS reactions (message INTEGER, uid TEXT, emoji TEXT, PRIMARY KEY (message, uid, emoji));
+      CREATE TABLE IF NOT EXISTS notes (jeu TEXT, uid TEXT, note INTEGER, PRIMARY KEY (jeu, uid));
+      CREATE TABLE IF NOT EXISTS limites (cle TEXT PRIMARY KEY, t INTEGER);
+    `);
+  }
+
+  rows(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
+  one(q, ...a) { return this.rows(q, ...a)[0] || null; }
+
+  async fetch(req) {
+    const url = new URL(req.url), p = url.pathname, m = req.method;
+    try {
+      const body = m === 'POST' ? await req.json().catch(() => ({})) : {};
+      const ip = req.headers.get('CF-Connecting-IP') || '';
+      const admin = this.estAdmin(req);
+      let r;
+      if (m === 'GET' && p === '/api/accueil') r = this.accueil(url.searchParams.get('uid'));
+      else if (m === 'GET' && p === '/api/sujets') r = this.sujets(url.searchParams.get('salon'), url.searchParams.get('etiquette'));
+      else if (m === 'GET' && /^\/api\/sujets\/\d+$/.test(p)) r = this.sujet(+p.split('/')[3], url.searchParams.get('uid'));
+      else if (m === 'POST' && p === '/api/sujets') r = this.nouveauSujet(body, ip);
+      else if (m === 'POST' && /^\/api\/sujets\/\d+\/messages$/.test(p)) r = this.repondre(+p.split('/')[3], body, ip);
+      else if (m === 'POST' && p === '/api/reaction') r = this.reagir(body);
+      else if (m === 'POST' && p === '/api/note') r = this.noter(body);
+      else if (m === 'POST' && p === '/api/admin/verifier') r = admin ? { ok: true } : { erreur: 'Code incorrect' };
+      else if (m === 'POST' && p === '/api/admin/supprimer') r = admin ? this.supprimer(body) : { erreur: 'Code incorrect' };
+      else if (m === 'POST' && p === '/api/admin/epingler') r = admin ? this.epingler(body) : { erreur: 'Code incorrect' };
+      else return json({ erreur: 'introuvable' }, 404);
+      return json(r, r && r.erreur ? 400 : 200);
+    } catch (e) {
+      return json({ erreur: 'Le serveur a eu un souci, réessaie dans un instant.' }, 500);
+    }
+  }
+
+  estAdmin(req) {
+    const code = this.env.ADMIN_CODE, donne = req.headers.get('X-Admin') || '';
+    return !!code && donne.length > 0 && donne === code;
+  }
+
+  // anti-spam : un délai minimum par appareil ET par adresse
+  freine(cles, delai) {
+    const t = Date.now();
+    for (const c of cles) {
+      const l = this.one('SELECT t FROM limites WHERE cle = ?', c);
+      if (l && t - l.t < delai) return Math.ceil((delai - (t - l.t)) / 1000);
+    }
+    for (const c of cles) this.sql.exec('INSERT OR REPLACE INTO limites (cle, t) VALUES (?, ?)', c, t);
+    if (Math.random() < 0.02) this.sql.exec('DELETE FROM limites WHERE t < ?', t - 3600e3);
+    return 0;
+  }
+
+  auteur(b) {
+    const auteur = propre(b.auteur, MAX_PSEUDO);
+    if (!auteur) return { erreur: 'Choisis un pseudo' };
+    if (!uidValide(b.uid)) return { erreur: 'Appareil non reconnu, recharge la page' };
+    return { auteur, avatar: AVATARS.includes(b.avatar) ? b.avatar : 'lueur', uid: b.uid };
+  }
+
+  accueil(uid) {
+    const salons = {};
+    for (const s of SALONS) {
+      const c = this.one('SELECT COUNT(*) AS n, MAX(maj) AS maj FROM sujets WHERE salon = ?', s);
+      const msg = this.one('SELECT COUNT(*) AS n FROM messages m JOIN sujets s ON s.id = m.sujet WHERE s.salon = ?', s);
+      salons[s] = { sujets: c.n, messages: msg.n, maj: c.maj || 0 };
+    }
+    const notes = {};
+    for (const j of JEUX) {
+      const n = this.one('SELECT AVG(note) AS moy, COUNT(*) AS n FROM notes WHERE jeu = ?', j);
+      const mienne = uidValide(uid) ? this.one('SELECT note FROM notes WHERE jeu = ? AND uid = ?', j, uid) : null;
+      notes[j] = { moyenne: n.moy ? Math.round(n.moy * 10) / 10 : 0, votes: n.n, mienne: mienne ? mienne.note : 0 };
+    }
+    const recents = this.rows(`SELECT id, salon, titre, etiquette, auteur, avatar, maj, nb FROM sujets ORDER BY maj DESC LIMIT 5`);
+    return { salons, notes, recents };
+  }
+
+  sujets(salon, etiquette) {
+    if (!SALONS.includes(salon)) return { erreur: 'Salon inconnu' };
+    const filtre = ETIQUETTES.includes(etiquette) && etiquette ? etiquette : null;
+    const liste = filtre
+      ? this.rows(`SELECT * FROM sujets WHERE salon = ? AND etiquette = ? ORDER BY epingle DESC, maj DESC LIMIT 200`, salon, filtre)
+      : this.rows(`SELECT * FROM sujets WHERE salon = ? ORDER BY epingle DESC, maj DESC LIMIT 200`, salon);
+    return {
+      sujets: liste.map(s => {
+        const premier = this.one('SELECT texte FROM messages WHERE sujet = ? ORDER BY id LIMIT 1', s.id);
+        return { id: s.id, titre: s.titre, etiquette: s.etiquette, auteur: s.auteur, avatar: s.avatar, cree: s.cree, maj: s.maj,
+          epingle: !!s.epingle, reponses: Math.max(0, s.nb - 1), apercu: premier ? premier.texte.slice(0, 160) : '' };
+      }),
+    };
+  }
+
+  sujet(id, uid) {
+    const s = this.one('SELECT * FROM sujets WHERE id = ?', id);
+    if (!s) return { erreur: 'Ce sujet n’existe plus' };
+    const msgs = this.rows('SELECT id, texte, auteur, avatar, cree, uid FROM messages WHERE sujet = ? ORDER BY id', id);
+    const reac = this.rows(`SELECT r.message, r.emoji, r.uid FROM reactions r JOIN messages m ON m.id = r.message WHERE m.sujet = ?`, id);
+    const parMsg = {};
+    for (const r of reac) {
+      const o = (parMsg[r.message] ||= {});
+      const e = (o[r.emoji] ||= { n: 0, moi: false });
+      e.n++; if (r.uid === uid) e.moi = true;
+    }
+    return {
+      sujet: { id: s.id, salon: s.salon, titre: s.titre, etiquette: s.etiquette, auteur: s.auteur, avatar: s.avatar, cree: s.cree, epingle: !!s.epingle },
+      messages: msgs.map(x => ({ id: x.id, texte: x.texte, auteur: x.auteur, avatar: x.avatar, cree: x.cree, moi: !!uid && x.uid === uid, reactions: parMsg[x.id] || {} })),
+    };
+  }
+
+  nouveauSujet(b, ip) {
+    const a = this.auteur(b); if (a.erreur) return a;
+    if (!SALONS.includes(b.salon)) return { erreur: 'Salon inconnu' };
+    const titre = propre(b.titre, MAX_TITRE), texte = propre(b.texte, MAX_TEXTE);
+    if (titre.length < 3) return { erreur: 'Donne un titre à ton sujet' };
+    if (!texte) return { erreur: 'Écris quelques mots pour lancer la discussion' };
+    const etiquette = ETIQUETTES.includes(b.etiquette) ? b.etiquette : '';
+    const attente = this.freine(['s:' + a.uid, 's:' + ip], DELAI_SUJET);
+    if (attente) return { erreur: `Patiente ${attente} s avant d’ouvrir un autre sujet` };
+    const t = Date.now();
+    const s = this.one(`INSERT INTO sujets (salon, titre, etiquette, auteur, avatar, uid, cree, maj, nb) VALUES (?,?,?,?,?,?,?,?,1) RETURNING id`,
+      b.salon, titre, etiquette, a.auteur, a.avatar, a.uid, t, t);
+    this.sql.exec('INSERT INTO messages (sujet, texte, auteur, avatar, uid, cree) VALUES (?,?,?,?,?,?)', s.id, texte, a.auteur, a.avatar, a.uid, t);
+    return { ok: true, id: s.id };
+  }
+
+  repondre(id, b, ip) {
+    const a = this.auteur(b); if (a.erreur) return a;
+    const s = this.one('SELECT id FROM sujets WHERE id = ?', id);
+    if (!s) return { erreur: 'Ce sujet n’existe plus' };
+    const texte = propre(b.texte, MAX_TEXTE);
+    if (!texte) return { erreur: 'Ton message est vide' };
+    const attente = this.freine(['m:' + a.uid, 'm:' + ip], DELAI_MESSAGE);
+    if (attente) return { erreur: `Patiente ${attente} s avant d’envoyer un autre message` };
+    const t = Date.now();
+    this.sql.exec('INSERT INTO messages (sujet, texte, auteur, avatar, uid, cree) VALUES (?,?,?,?,?,?)', id, texte, a.auteur, a.avatar, a.uid, t);
+    this.sql.exec('UPDATE sujets SET maj = ?, nb = nb + 1 WHERE id = ?', t, id);
+    return { ok: true };
+  }
+
+  reagir(b) {
+    if (!uidValide(b.uid) || !EMOJIS.includes(b.emoji)) return { erreur: 'Réaction impossible' };
+    const msg = this.one('SELECT id FROM messages WHERE id = ?', +b.message);
+    if (!msg) return { erreur: 'Message introuvable' };
+    const deja = this.one('SELECT 1 AS x FROM reactions WHERE message = ? AND uid = ? AND emoji = ?', msg.id, b.uid, b.emoji);
+    if (deja) this.sql.exec('DELETE FROM reactions WHERE message = ? AND uid = ? AND emoji = ?', msg.id, b.uid, b.emoji);
+    else this.sql.exec('INSERT INTO reactions (message, uid, emoji) VALUES (?,?,?)', msg.id, b.uid, b.emoji);
+    const n = this.one('SELECT COUNT(*) AS n FROM reactions WHERE message = ? AND emoji = ?', msg.id, b.emoji).n;
+    return { ok: true, n, moi: !deja };
+  }
+
+  noter(b) {
+    const note = Math.round(+b.note);
+    if (!uidValide(b.uid) || !JEUX.includes(b.jeu) || !(note >= 1 && note <= 5)) return { erreur: 'Note impossible' };
+    this.sql.exec('INSERT OR REPLACE INTO notes (jeu, uid, note) VALUES (?,?,?)', b.jeu, b.uid, note);
+    const n = this.one('SELECT AVG(note) AS moy, COUNT(*) AS n FROM notes WHERE jeu = ?', b.jeu);
+    return { ok: true, moyenne: Math.round(n.moy * 10) / 10, votes: n.n, mienne: note };
+  }
+
+  supprimer(b) {
+    if (b.type === 'sujet') {
+      const id = +b.id;
+      this.sql.exec('DELETE FROM reactions WHERE message IN (SELECT id FROM messages WHERE sujet = ?)', id);
+      this.sql.exec('DELETE FROM messages WHERE sujet = ?', id);
+      this.sql.exec('DELETE FROM sujets WHERE id = ?', id);
+      return { ok: true };
+    }
+    if (b.type === 'message') {
+      const m = this.one('SELECT id, sujet FROM messages WHERE id = ?', +b.id);
+      if (!m) return { ok: true };
+      const premier = this.one('SELECT id FROM messages WHERE sujet = ? ORDER BY id LIMIT 1', m.sujet);
+      if (premier && premier.id === m.id) return this.supprimer({ type: 'sujet', id: m.sujet });
+      this.sql.exec('DELETE FROM reactions WHERE message = ?', m.id);
+      this.sql.exec('DELETE FROM messages WHERE id = ?', m.id);
+      this.sql.exec('UPDATE sujets SET nb = MAX(1, nb - 1) WHERE id = ?', m.sujet);
+      return { ok: true };
+    }
+    return { erreur: 'Type inconnu' };
+  }
+
+  epingler(b) {
+    const s = this.one('SELECT epingle FROM sujets WHERE id = ?', +b.id);
+    if (!s) return { erreur: 'Sujet introuvable' };
+    this.sql.exec('UPDATE sujets SET epingle = ? WHERE id = ?', s.epingle ? 0 : 1, +b.id);
+    return { ok: true, epingle: !s.epingle };
+  }
+}

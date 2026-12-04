@@ -1,0 +1,36 @@
+name: Serveur du forum
+on:
+  push:
+    branches: [main]
+    paths: ['serveur/**', '.github/workflows/serveur.yml']
+  workflow_dispatch:
+jobs:
+  deployer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Clé Cloudflare présente ?
+        id: check
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: if [ -z "$T" ]; then echo "::warning::Ajoute le secret CLOUDFLARE_API_TOKEN pour mettre le forum en ligne"; echo "ok=false" >> "$GITHUB_OUTPUT"; else echo "ok=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Déployer
+        if: steps.check.outputs.ok == 'true'
+        working-directory: serveur
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          npm install --no-audit --no-fund
+          npx wrangler deploy
+      - name: Code admin du forum
+        if: steps.check.outputs.ok == 'true'
+        working-directory: serveur
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ADMIN: ${{ secrets.TABULA_ADMIN }}
+        run: |
+          if [ -z "$ADMIN" ]; then echo "::warning::Ajoute le secret TABULA_ADMIN (ton code de modération)"; exit 0; fi
+          printf '%s' "$ADMIN" | npx wrangler secret put ADMIN_CODE

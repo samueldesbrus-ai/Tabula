@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tabula · les jeux de Samuel</title>
+  <meta name="description" content="Lucioles, Mala Luna, Ex Ruinis : trois jeux gratuits à jouer dans le navigateur, et un forum pour en parler.">
+  <meta name="theme-color" content="#08070f">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Tabula · trois jeux, une table">
+  <meta property="og:description" content="Lucioles, Mala Luna, Ex Ruinis : joue gratuitement dans ton navigateur et donne ton avis sur le forum.">
+  <meta property="og:image" content="https://samueldesbrus-ai.github.io/Tabula/img/apercu.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="img/favicon.png">
+  <link rel="apple-touch-icon" href="img/icone-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="ambiance" aria-hidden="true">
+    <div class="halo" id="halo"></div>
+    <i class="aura a1"></i><i class="aura a2"></i><i class="aura a3"></i>
+    <div class="grain"></div>
+  </div>
+
+  <header class="barre verre">
+    <a href="#" class="logo" data-lien="accueil"><span class="logo-t">T</span>abula</a>
+    <nav>
+      <a href="#jeux" data-lien="jeux">Jeux</a>
+      <a href="#forum" data-lien="forum">Forum</a>
+    </nav>
+    <button class="profil-puce" id="profil-puce" type="button" aria-label="Mon profil">
+      <img id="profil-av" src="img/av/lueur.webp" alt="">
+      <span id="profil-nom">Choisir un pseudo</span>
+    </button>
+  </header>
+
+  <main>
+    <section class="intro">
+      <p class="sur-titre">Trois jeux · une table</p>
+      <h1>Viens jouer,<br><em>reste discuter.</em></h1>
+      <p class="chapo">Des jeux gratuits, directement dans le navigateur, sur téléphone comme sur ordinateur. Et un forum pour dire ce que tu en penses.</p>
+    </section>
+
+    <section id="jeux" class="jeux" aria-label="Les jeux"></section>
+
+    <section id="forum" class="forum">
+      <div class="forum-tete">
+        <div>
+          <p class="sur-titre">Le forum</p>
+          <h2>On en parle&nbsp;?</h2>
+          <p class="chapo petit">Un avis, un bug, une idée, une partie mémorable : écris librement, sans compte.</p>
+        </div>
+      </div>
+      <div id="forum-vue" class="forum-vue" aria-live="polite"></div>
+    </section>
+  </main>
+
+  <footer class="pied">
+    <p><b>Tabula</b> · jeux faits main par Samuel</p>
+    <button type="button" class="lien-discret" id="btn-admin">Modération</button>
+  </footer>
+
+  <!-- feuille glissante (profil, nouveau sujet, modération) -->
+  <div class="voile" id="voile" hidden></div>
+  <div class="feuille verre" id="feuille" role="dialog" aria-modal="true" hidden></div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
