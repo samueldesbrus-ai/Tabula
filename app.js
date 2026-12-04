@@ -135,10 +135,14 @@ function etoilesHTML(jeu) {
     <small>${n.votes ? `${String(n.moyenne).replace('.', ',')} · ${n.votes} note${n.votes > 1 ? 's' : ''}` : 'Pas encore noté'}</small>
     <button type="button" class="lien-avis" data-lire="${jeu}">${n.ecrits ? `Lire les avis (${n.ecrits})` : 'Donner mon avis'}</button>`;
 }
+// le dernier jeu ouvert passe en premier
+const ordreJeux = () => { const r = memo.get('recents', []); return [...JEUX].sort((a, b) => (r.indexOf(a.id) + 1 || 99) - (r.indexOf(b.id) + 1 || 99)); };
+function noterOuverture(id) { const r = memo.get('recents', []).filter(x => x !== id); r.unshift(id); memo.set('recents', r.slice(0, 10)); }
 function dessinerJeux() {
-  $('#jeux').innerHTML = JEUX.map(j => `
+  const liste = ordreJeux(), recent = memo.get('recents', [])[0];
+  $('#jeux').innerHTML = `<div class="carrousel" id="carrousel">` + liste.map(j => `
     <article class="jeu verre reflet" data-jeu="${j.id}" style="--c:${j.couleur}">
-      <div class="jeu-image"><img src="${j.image}" alt="" loading="lazy" style="object-position:${j.pos}"><span class="jeu-genre">${j.genre}</span></div>
+      <div class="jeu-image"><img src="${j.image}" alt="" loading="lazy" style="object-position:${j.pos}"><span class="jeu-genre">${j.genre}</span>${j.id === recent ? '<span class="jeu-recent">Dernier joué</span>' : ''}</div>
       <div class="jeu-corps">
         <div class="jeu-titre"><img src="${j.icone}" alt=""><h3>${j.nom}</h3></div>
         <p>${j.pitch}</p>
@@ -149,7 +153,13 @@ function dessinerJeux() {
           <a class="btn" href="#forum/${j.id}">En parler</a>
         </div>
       </div>
-    </article>`).join('');
+    </article>`).join('') + `</div>
+    <button class="fleche-car g" type="button" aria-label="Jeux précédents" data-car="-1">‹</button>
+    <button class="fleche-car d" type="button" aria-label="Jeux suivants" data-car="1">›</button>`;
+  const car = $('#carrousel');
+  document.querySelectorAll('[data-car]').forEach(b => b.onclick = () => car.scrollBy({ left: +b.dataset.car * car.clientWidth * .8, behavior: 'smooth' }));
+  const majFleches = () => { $('.fleche-car.g').hidden = car.scrollLeft < 8; $('.fleche-car.d').hidden = car.scrollLeft + car.clientWidth > car.scrollWidth - 8; };
+  car.addEventListener('scroll', majFleches, { passive: true }); majFleches(); addEventListener('resize', majFleches);
   document.querySelectorAll('.jeu').forEach(el => {
     const j = JEUX.find(x => x.id === el.dataset.jeu);
     el.addEventListener('pointerenter', () => ambiance(j.image));
@@ -229,7 +239,7 @@ function ouvrirLecteur(id) {
   const j = JEUX.find(x => x.id === id); if (!j) return;
   if (lecteurJeu === id) return;
   fermerLecteur(true);
-  lecteurJeu = id;
+  lecteurJeu = id; noterOuverture(id);
   const el = document.createElement('div');
   el.className = 'lecteur'; el.id = 'lecteur';
   el.innerHTML = `<iframe src="${j.url}" title="${j.nom}" allow="fullscreen; autoplay; gamepad; screen-wake-lock; clipboard-write; microphone" allowfullscreen></iframe>
@@ -259,6 +269,7 @@ function ouvrirLecteur(id) {
 function fermerLecteur(silence) {
   const el = $('#lecteur'); if (!el) { lecteurJeu = null; return; }
   el.remove(); lecteurJeu = null; document.body.classList.remove('en-jeu');
+  dessinerJeux();
   if (!silence) rafraichirNotes();
 }
 

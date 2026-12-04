@@ -97,7 +97,22 @@ h2 { font-size: clamp(32px, 5.5vw, 52px); line-height: 1.08; }
 .chapo.petit { font-size: 16px; margin-top: 12px; }
 
 /* ---------- jeux ---------- */
-.jeux { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; padding-bottom: 90px; }
+.jeux { position: relative; padding-bottom: 70px; }
+.carrousel {
+  display: flex; gap: 18px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding: 0 2px;
+  padding: 6px 2px 40px; margin: 0 -2px; scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.carrousel::-webkit-scrollbar { display: none; }
+.carrousel .jeu { flex: 0 0 clamp(250px, 26vw, 300px); scroll-snap-align: start; }
+.fleche-car {
+  position: absolute; top: 34%; z-index: 3; width: 44px; height: 44px; border-radius: 50%; font-size: 26px; line-height: 1;
+  display: grid; place-items: center; padding-bottom: 3px; color: var(--texte); border: 1px solid var(--bord-fort);
+  background: rgba(20, 16, 34, .7); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--ombre);
+}
+.fleche-car.g { left: -14px; } .fleche-car.d { right: -14px; }
+.fleche-car:hover { background: rgba(40, 32, 64, .85); }
+.jeu-recent { position: absolute; z-index: 1; top: 12px; right: 12px; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 800;
+  background: linear-gradient(135deg, #ffd08a, #ff9b5e); color: #2a1406; }
 .jeu {
   display: flex; flex-direction: column; overflow: hidden; padding: 0;
   transition: transform .45s cubic-bezier(.2, .8, .2, 1), border-color .3s;
@@ -106,22 +121,23 @@ h2 { font-size: clamp(32px, 5.5vw, 52px); line-height: 1.08; }
 .jeu { overflow: visible; }
 .jeu-image { border-radius: var(--rayon) var(--rayon) 0 0; }
 .jeu:hover { transform: translateY(-6px); border-color: var(--bord-fort); }
-.jeu-image { position: relative; aspect-ratio: 16 / 11; overflow: hidden; }
+.jeu-image { position: relative; aspect-ratio: 16 / 10; overflow: hidden; }
 .jeu-image img { width: 100%; height: 100%; object-fit: cover; transition: transform 1.2s cubic-bezier(.2, .8, .2, 1); }
 .jeu:hover .jeu-image img { transform: scale(1.05); }
 .jeu-image img { -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent); mask-image: linear-gradient(180deg, #000 55%, transparent); }
 .jeu-genre {
-  position: absolute; z-index: 1; top: 14px; left: 14px; padding: 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+  position: absolute; z-index: 1; top: 12px; left: 12px; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
   background: rgba(10, 8, 20, .45); border: 1px solid rgba(255, 255, 255, .18); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
-.jeu-corps { padding: 0 22px 22px; margin-top: -34px; position: relative; z-index: 1; display: flex; flex-direction: column; gap: 12px; flex: 1; }
+.jeu-corps { padding: 0 18px 18px; margin-top: -30px; position: relative; z-index: 1; display: flex; flex-direction: column; gap: 10px; flex: 1; }
 .jeu-titre { display: flex; align-items: center; gap: 12px; }
-.jeu-titre img { width: 52px; height: 52px; border-radius: 14px; border: 1px solid var(--bord-fort); box-shadow: 0 8px 20px rgba(0, 0, 0, .45); }
-.jeu-titre h3 { font-size: 26px; }
-.jeu p { margin: 0; color: var(--doux); font-size: 15.5px; }
+.jeu-titre img { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--bord-fort); box-shadow: 0 8px 20px rgba(0, 0, 0, .45); }
+.jeu-titre h3 { font-size: 22px; }
+.jeu p { margin: 0; color: var(--doux); font-size: 14.5px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .jeu-infos { display: flex; flex-wrap: wrap; gap: 6px; }
-.pastille { font-size: 12.5px; padding: 4px 10px; border-radius: 999px; background: var(--verre-fort); border: 1px solid var(--bord); color: var(--doux); }
-.jeu-bas { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 6px; }
+.pastille { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: var(--verre-fort); border: 1px solid var(--bord); color: var(--doux); }
+.jeu-bas { margin-top: auto; display: flex; align-items: center; gap: 8px; padding-top: 4px; }
+.jeu-bas .btn { flex: 1; min-height: 40px; padding: 0 12px; font-size: 14px; }
 .etoiles { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .etoiles-btn { background: none; border: 0; padding: 2px 0; display: flex; gap: 1px; font-size: 19px; line-height: 1; transition: transform .15s; }
 .etoiles-btn span { color: rgba(255, 255, 255, .22); }
@@ -330,8 +346,15 @@ label.champ > span { display: block; font-size: 13.5px; font-weight: 700; color:
 
 /* ---------- mobile ---------- */
 @media (max-width: 960px) {
-  .jeux { grid-template-columns: 1fr; gap: 26px; }
-  .jeu-image { aspect-ratio: 16 / 9; }
+  .carrousel .jeu { flex-basis: 74vw; max-width: 320px; }
+  .carrousel { margin: 0 -16px; padding-left: 16px; padding-right: 16px; scroll-padding: 0 16px; gap: 14px; }
+  .fleche-car { display: none; }
+  .jeu-infos { display: none; }
+  .jeu-corps { gap: 8px; }
+  .etoiles-btn { font-size: 16px; }
+  .intro { padding: 34px 0 26px; }
+  h1 { font-size: 40px; }
+  .chapo { font-size: 16px; margin-top: 12px; }
 }
 @media (max-width: 640px) {
   body { font-size: 15.5px; }
@@ -349,7 +372,6 @@ label.champ > span { display: block; font-size: 13.5px; font-weight: 700; color:
   .message-tete { align-items: center; flex-wrap: nowrap; }
   .msg-av-mobile { display: inline-block !important; width: 28px; height: 28px; margin-right: 2px; vertical-align: middle; }
   .fil-tete .btn { margin-left: 0; width: 100%; }
-  .jeu-bas { flex-wrap: wrap; }
   .pied { flex-direction: column; gap: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
