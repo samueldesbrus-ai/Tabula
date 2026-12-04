@@ -29,11 +29,11 @@ Nomme chaque fichier avec son identifiant (ex. `loup-garou.png`) et envoie-les :
 
 ## Une ligne par personnage (joindre la carte correspondante)
 
-### Lucioles (pas de carte : joindre une capture du jeu)
+### Lucioles (joindre les vues de face Braise-buste-face.png et Lueur-buste-face.png)
 | Fichier | Prompt |
 |---|---|
-| `braise.png` | Avatar de **Braise**, petite créature ronde et douce faite de lumière orangée chaude, grands yeux simples et joyeux, minuscule pousse sur la tête, rendu 3D doux façon jouet, lueur dorée autour d'elle. Fond uni **#3a1f5c** (violet nuit). |
-| `lueur.png` | Avatar de **Lueur**, même créature que Braise mais faite de lumière bleu ciel, air curieux et tendre, même pousse sur la tête, même rendu. Fond uni **#16245e** (bleu nuit). |
+| `braise.png` | Avatar de **Braise** d'après la vue de face jointe : petit personnage en jouet 3D doux, grosse tête ronde jaune pâle, contour sombre, yeux noirs brillants, joues roses, petit sourire, pousse verte sur la tête (dans le cadre), col orange, triangle orange sur la poitrine, lueur orangée chaude autour de lui. Fond uni **#3a1f5c** (violet nuit). |
+| `lueur.png` | Avatar de **Lueur** d'après la vue de face jointe : même personnage que Braise mais bleu ciel, col turquoise, anneau bleu sur la poitrine, pousse verte sur la tête (dans le cadre), lueur bleue autour de lui, même rendu. Fond uni **#16245e** (bleu nuit). |
 
 ### Mala Luna (style papier découpé / feutre des cartes)
 | Fichier | Prompt |
