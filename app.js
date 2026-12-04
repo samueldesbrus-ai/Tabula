@@ -35,7 +35,8 @@ const AVATARS = [
   { groupe: 'Mala Luna', liste: [['loup-garou', 'Loup-garou'], ['voyante', 'Voyante'], ['sorciere', 'Sorcière'], ['petite-fille', 'Petite fille'], ['chasseur', 'Chasseur'], ['cupidon', 'Cupidon']] },
   { groupe: 'Ex Ruinis', liste: [['prince', 'Prince'], ['chasseresse', 'Chasseresse'], ['corvin', 'Baron Corvin'], ['forgeron', 'Forgeron'], ['ours', 'Ours'], ['sergent', 'Sergent']] },
 ];
-const avSrc = a => `img/av/${a || 'lueur'}.webp`;
+const AV_V = 2;
+const avSrc = a => `img/av/${a || 'lueur'}.webp?v=${AV_V}`;
 
 /* ---------- petit stockage local (pseudo, avatar, identifiant d'appareil, code admin) ---------- */
 const memo = {
