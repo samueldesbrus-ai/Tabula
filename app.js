@@ -491,6 +491,7 @@ $('#btn-admin').onclick = () => {
 };
 
 /* ---------- départ ---------- */
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 majProfil();
 dessinerJeux();
 ambiance(JEUX[1].image);
