@@ -23,6 +23,13 @@ const JEUX = [
     infos: ['Solo', 'Progression sauvegardée', 'Duel bientôt'],
     url: 'https://samueldesbrus-ai.github.io/Castellum/',
   },
+  {
+    id: 'pizzeria', nom: 'Mamma Mia Calzone', genre: 'Gestion de pizzeria', couleur: 'var(--c-pizzeria)',
+    image: 'img/pizzeria.webp', icone: 'img/pizzeria-ic.webp', pos: 'center 55%',
+    pitch: 'Paris, 1964. Marco débarque de Naples avec la recette de sa mamma et trois sous. De son boui-boui, il bâtira le royaume de la pizza.',
+    infos: ['Solo', 'Téléphone d’abord', 'Progression sauvegardée'],
+    url: 'https://samueldesbrus-ai.github.io/pizzeria/',
+  },
 ];
 const SALONS = [
   ...JEUX.map(j => ({ id: j.id, nom: j.nom, icone: j.icone, couleur: j.couleur, desc: 'Avis, astuces, bugs et idées' })),
@@ -34,6 +41,7 @@ const AVATARS = [
   { groupe: 'Lucioles', liste: [['braise', 'Braise'], ['lueur', 'Lueur']] },
   { groupe: 'Mala Luna', liste: [['loup-garou', 'Loup-garou'], ['voyante', 'Voyante'], ['sorciere', 'Sorcière'], ['petite-fille', 'Petite fille'], ['chasseur', 'Chasseur'], ['cupidon', 'Cupidon']] },
   { groupe: 'Ex Ruinis', liste: [['prince', 'Prince'], ['chasseresse', 'Chasseresse'], ['corvin', 'Baron Corvin'], ['forgeron', 'Forgeron'], ['ours', 'Ours'], ['sergent', 'Sergent']] },
+  { groupe: 'Mamma Mia Calzone', liste: [['marco', 'Marco'], ['giulia', 'Giulia'], ['enzo', 'Enzo'], ['rosa', 'Rosa'], ['toni', 'Toni'], ['albert', 'Monsieur Albert']] },
   { groupe: 'Les habitués', liste: [['capitaine-calypso', 'Capitaine Calypso'], ['jardinier-mousse', 'Jardinier Mousse'], ['duchesse-zaza', 'Duchesse Zaza'], ['livreur-eclair', 'Livreur Éclair'], ['cheffe-mijote', 'Cheffe Mijote'], ['roi-sieste', 'Roi Sieste'], ['punk-myrtille', 'Punk Myrtille'], ['professeur-biscotte', 'Professeur Biscotte'], ['nageuse-corail', 'Nageuse Corail'], ['diva-disco', 'Diva Disco']] },
   { groupe: 'La ménagerie', liste: [['renard-canaillou', 'Renard Canaillou'], ['axolotl-bulle', 'Axolotl Bulle'], ['chouette-brume', 'Chouette Brume'], ['carlin-gaston', 'Carlin Gaston'], ['capybara-zen', 'Capybara Zen'], ['grenouille-gigi', 'Grenouille Gigi'], ['ratonne-fripouille', 'Ratonne Fripouille'], ['poulpe-pop', 'Poulpe Pop'], ['bouc-fanfaron', 'Bouc Fanfaron'], ['gecko-zigzag', 'Gecko Zigzag']] },
   { groupe: 'Les extraordinaires', liste: [['astronaute-nova', 'Astronaute Nova'], ['robot-tic', 'Robot Tic'], ['fantome-polisson', 'Fantôme Polisson'], ['alien-gombo', 'Alien Gombo'], ['champion-meteore', 'Champion Météore'], ['detective-minuit', 'Détective Minuit'], ['vampire-prune', 'Vampire Prune'], ['champignon-moko', 'Champignon Moko'], ['rockeuse-volt', 'Rockeuse Volt'], ['reine-givree', 'Reine Givrée']] },
