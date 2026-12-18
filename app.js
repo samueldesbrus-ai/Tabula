@@ -30,6 +30,13 @@ const JEUX = [
     infos: ['Solo', 'Téléphone d’abord', 'Progression sauvegardée'],
     url: 'https://samueldesbrus-ai.github.io/pizzeria/',
   },
+  {
+    id: 'qasr', nom: 'Qasr', genre: 'Cache-cache et drapeau', couleur: 'var(--c-qasr)',
+    image: 'img/qasr.webp', icone: 'img/qasr-ic.webp', pos: 'center 45%',
+    pitch: 'Une ville fortifiée de terre crue au milieu du désert. Cache ton drapeau, traque ton rival, vole le sien et rapporte-le chez toi.',
+    infos: ['Solo contre un rival', '3 niveaux de difficulté', 'Téléphone et ordi'],
+    url: 'qasr/',
+  },
 ];
 const SALONS = [
   ...JEUX.map(j => ({ id: j.id, nom: j.nom, icone: j.icone, couleur: j.couleur, desc: 'Avis, astuces, bugs et idées' })),

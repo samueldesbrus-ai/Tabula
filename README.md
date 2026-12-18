@@ -1,6 +1,8 @@
 # Tabula
 
-La vitrine des jeux de Samuel (Lucioles, Mala Luna, Ex Ruinis) et leur forum.
+La vitrine des jeux de Samuel (Lucioles, Mala Luna, Ex Ruinis, Mamma Mia Calzone, Qasr) et leur forum.
+
+Qasr est servi depuis le dossier `qasr/` (copie de la version de jeu).
 
 - **Site** : `index.html`, `style.css`, `app.js`, images dans `img/` — publié par GitHub Pages.
 - **Forum** : `serveur/` — Cloudflare Worker + Durable Object (SQLite), mis en ligne automatiquement par

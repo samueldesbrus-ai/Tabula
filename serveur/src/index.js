@@ -12,8 +12,8 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), {
   status, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
 });
 
-export const SALONS = ['lucioles', 'mala-luna', 'ex-ruinis', 'pizzeria', 'taverne'];
-export const JEUX = ['lucioles', 'mala-luna', 'ex-ruinis', 'pizzeria'];
+export const SALONS = ['lucioles', 'mala-luna', 'ex-ruinis', 'pizzeria', 'qasr', 'taverne'];
+export const JEUX = ['lucioles', 'mala-luna', 'ex-ruinis', 'pizzeria', 'qasr'];
 export const ETIQUETTES = ['', 'bug', 'idee', 'bravo', 'question'];
 export const EMOJIS = ['❤️', '😂', '🔥', '👍'];
 export const AVATARS = ['braise', 'lueur', 'loup-garou', 'voyante', 'sorciere', 'petite-fille', 'chasseur', 'cupidon',
