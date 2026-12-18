@@ -297,7 +297,10 @@ export class Hero {
     this.one = { a, t: d || a.getClip().duration, d: d || a.getClip().duration, fade, upper: !!a.getClip().userData?.upper };
   }
   gesture(d = 1.2, kind = 'reach') { this.play(kind === 'fix' ? 'Fixing_Kneeling' : 'Interact', Math.max(0.6, d)); }
+  // l'arme se lève quand on tire, puis se baisse : au repos, les bras retombent
+  ready(t = 2.5) { this.aimT = Math.max(this.aimT || 0, t); }
   shoot() {
+    this.ready();
     if (this.A.Pistol_Shoot) this.play('Pistol_Shoot', 0.42, 0.04); else this.gesture(0.4);
     const mz = this.gun?.userData.muzzle; if (mz) { mz.emissiveIntensity = 9; this.muzzleT = 0.08; }
   }
@@ -313,7 +316,7 @@ export class Hero {
       }
     });
   }
-  reload() { if (this.A.Pistol_Reload) this.play('Pistol_Reload', 1.3, 0.1); }
+  reload() { this.ready(); if (this.A.Pistol_Reload) this.play('Pistol_Reload', 1.3, 0.1); }
   jump() { this.play('Jump_Start', 0.35, 0.05); }
   land(hard) { if (hard) this.play('Jump_Land', 0.45, 0.05); }
 
@@ -360,10 +363,12 @@ export class Hero {
       else this.one.a.setEffectiveWeight(this.one.upper ? one * 3 : one);
     }
     const rest = this.one?.upper ? 1 : 1 - one;
-    const armed = !!this.gun && !!A.Pistol_Idle_Loop;
+    this.aimT = Math.max(0, (this.aimT || 0) - dt);
+    this.armK = lerp(this.armK ?? 0, this.gun && A.Pistol_Idle_Loop && this.aimT > 0 && !this.climb ? 1 : 0, 1 - Math.exp(-dt * 6));
+    const armK = this.armK;
     // en escalade, la pose de repos sert de base : bras et jambes sont placés ensuite, à la main
-    A.Idle_Loop?.setEffectiveWeight((W.idle + W.climb) * rest * (armed ? 0 : 1));
-    A.Pistol_Idle_Loop?.setEffectiveWeight((W.idle + W.climb) * rest * (armed ? 1 : 0));
+    A.Idle_Loop?.setEffectiveWeight((W.idle + W.climb) * rest * (1 - armK));
+    A.Pistol_Idle_Loop?.setEffectiveWeight((W.idle + W.climb) * rest * armK);
     A.Walk_Loop?.setEffectiveWeight(W.walk * rest);
     A.Jog_Fwd_Loop?.setEffectiveWeight(W.jog * rest);
     A.Sprint_Loop?.setEffectiveWeight(W.sprint * rest);

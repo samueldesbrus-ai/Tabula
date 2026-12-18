@@ -489,7 +489,8 @@ function buildHouse(key, G, sol, seats, doors, props, specials, M) {
       const nb = rects.find(o => o !== R && touches(R, o, side));
       if (nb && nb.top >= top - 0.05) continue;
       G.plaster.box(ax, floorTop - 0.01, az, bx, top, bz, mix(tint, col('#fff4e0'), 0.06), 0.35, 0, false);
-      sol(ax, floorTop, az, bx, top, bz, { seat: true });
+      const crownH = info.crown === 'saw' ? 0.42 : info.crown === 'step' ? 0.32 : 0;
+      sol(ax, floorTop, az, bx, top + crownH, bz, { seat: !crownH });
       // couronnement
       const alongX = side === 'n' || side === 's';
       const len = alongX ? bx - ax : bz - az;
@@ -851,9 +852,11 @@ function facade(R, side, x0, x1, z0, z1, base, top, info, G, sol, doors, special
       else G.wood.cyl(face, yy, u + 0.5, face + out[0] * 0.6, yy - 0.08, u + 0.5, 0.07, col('#8a6a48'), 5);
     }
     if (info.crown === 'saw' && rr(71) < 0.6) {
+      // trous d'aération triangulaires, sous les créneaux (de l'ombre, pas des carrés noirs)
       for (const du of [-0.45, 0, 0.45]) {
-        const yy = top - 0.42;
-        place([du - 0.09, du + 0.09], yy, yy + 0.2, 0.0, 0.01, G.dark, col('#120c08'));
+        const yy = top - 0.44, a2 = u + du;
+        if (along) G.dark.tooth(a2, yy, face + out[2] * 0.004, 0.2, 0.2, 0.012, true, col('#3a2517'));
+        else G.dark.tooth(face + out[0] * 0.004, yy, a2, 0.2, 0.2, 0.012, false, col('#3a2517'));
       }
     }
   });
@@ -1039,20 +1042,20 @@ function watchtower(x, z, base, G, sol, props) {
   const w = 1.9, top = base + 21.5;
   for (const [ax, az, bx, bz] of [[x - w, z - w, x + w, z - w + 0.3], [x - w, z + w - 0.3, x + w, z + w], [x - w, z - w, x - w + 0.3, z + w], [x + w - 0.3, z - w, x + w, z + w]]) {
     G.plaster.box(ax, top, az, bx, top + 0.4, bz, t2, 0.35, 0, false);
-    sol(ax, top, az, bx, top + 0.4, bz, { seat: true });
+    sol(ax, top, az, bx, top + 1.0, bz); // rebord et merlons : un vrai parapet, on ne passe pas au travers
   }
   for (const [dx, dz, ax] of [[0, -w + 0.15, true], [0, w - 0.15, true], [-w + 0.15, 0, false], [w - 0.15, 0, false]]) for (let q = -2; q <= 2; q++) G.plaster.tooth(x + (ax ? q * 0.72 : dx), top + 0.4, z + (ax ? dz : q * 0.72), 0.5, 0.6, 0.3, ax, t2);
-  for (const [px, pz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) G.wood.cyl(x + px, top, z + pz, x + px, top + 2.6, z + pz, 0.08, wood, 6);
+  for (const [px, pz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) { G.wood.cyl(x + px, top, z + pz, x + px, top + 2.6, z + pz, 0.08, wood, 6); sol(x + px - 0.09, top, z + pz - 0.09, x + px + 0.09, top + 2.6, z + pz + 0.09, { post: true }); }
   G.wood.box(x - 1.7, top + 2.6, z - 1.7, x + 1.7, top + 2.82, z + 1.7, col('#8a6440'), 0.35, 0, false);
   sol(x - 1.7, top + 2.6, z - 1.7, x + 1.7, top + 2.82, z + 1.7);
-  G.wood.cyl(x, top + 2.82, z, x, top + 6.2, z, 0.06, wood, 5);
-  G.cloth.sheet([x, top + 6.1, z], [x + 2.4, top + 5.8, z], [x + 2.4, top + 4.9, z + 0.05], [x, top + 5.2, z + 0.05], 0.12, col('#9b2f20'), 6, 2);
+  G.wood.cyl(x, top + 2.82, z, x, top + 7.0, z, 0.06, wood, 5);
+  G.cloth.sheet([x, top + 6.8, z], [x + 1.5, top + 6.6, z], [x + 1.5, top + 6.0, z + 0.05], [x, top + 6.2, z + 0.05], 0.1, col('#9b2f20'), 5, 2);
   for (const [o, c] of [[O[0], '#27497a'], [O[2], '#9b2f20'], [O[1], '#c27a2c']]) {
     const along = o[0] === 0, f = face(3.2, o) + (along ? o[2] : o[0]) * 0.04;
     if (along) G.cloth.sheet([x - 0.7, base + 14.2, f], [x + 0.7, base + 14.2, f], [x + 0.7, base + 9.4, f + o[2] * 0.06], [x - 0.7, base + 9.4, f + o[2] * 0.06], 0.05, col(c), 2, 6);
     else G.cloth.sheet([f, base + 14.2, z - 0.7], [f, base + 14.2, z + 0.7], [f + o[0] * 0.06, base + 9.4, z + 0.7], [f + o[0] * 0.06, base + 9.4, z - 0.7], 0.05, col(c), 2, 6);
   }
-  props.push({ type: 'crystal', x, y: top + 3.6, z, s: 0.7, color: '#7ff0ff' });
+  props.push({ type: 'crystal', x, y: top + 7.35, z, s: 0.42, color: '#7ff0ff' }); // le phare, au bout du mât
 }
 
 function landmark(type, R, info, G, sol, props) {

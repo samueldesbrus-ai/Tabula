@@ -112,19 +112,21 @@ export async function createFauna({ scene, world, rand = Math.random }) {
     return true;
   }
 
-  // ---------- oiseaux : un seul maillage, deux ailes et un corps par oiseau ----------
-  const NB = 22;
+  // ---------- oiseaux : des pigeons clairs, corps, queue en éventail et ailes articulées ----------
+  // (un seul maillage pour tout le vol ; ils restent loin de la tour pour ne jamais frôler la caméra)
+  const NB = 16, TRI = 20;
   const birdGeo = new THREE.BufferGeometry();
-  const bp = new Float32Array(NB * 9 * 3);
+  const bp = new Float32Array(NB * TRI * 9);
   birdGeo.setAttribute('position', new THREE.BufferAttribute(bp, 3));
-  const birdMesh = new THREE.Mesh(birdGeo, new THREE.MeshBasicMaterial({ color: '#2e231b', side: THREE.DoubleSide, fog: true }));
+  birdGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(NB * TRI * 9), 3));
+  const birdMesh = new THREE.Mesh(birdGeo, new THREE.MeshLambertMaterial({ color: '#d8d0c2', side: THREE.DoubleSide }));
   birdMesh.frustumCulled = false; scene.add(birdMesh);
   const birds = Array.from({ length: NB }, (_, n) => ({
-    flock: n < 14 ? 0 : 1, a: rand() * Math.PI * 2, r: 7 + rand() * 9, h: (n < 14 ? 25 : 20) + rand() * 6,
-    w: (0.25 + rand() * 0.2) * (rand() < 0.5 ? 1 : -1), ph: rand() * 10, s: 0.22 + rand() * 0.1,
+    flock: n < 10 ? 0 : 1, a: rand() * Math.PI * 2, r: (n < 10 ? 16 : 9) + rand() * 8, h: (n < 10 ? 30 : 17) + rand() * 5,
+    w: (0.16 + rand() * 0.1) * (rand() < 0.5 ? 1 : -1), ph: rand() * 10, s: 0.9 + rand() * 0.25,
   }));
   const roam = { x: 0, z: 0, vx: 0, vz: 0 };
-  const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _c = new THREE.Vector3();
+  const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(0, 1, 0), _c = new THREE.Vector3();
   function updateBirds(dt, t, px, pz) {
     // le second vol suit le joueur de loin
     roam.vx += ((px - roam.x) * 0.02 - roam.vx) * dt; roam.vz += ((pz - roam.z) * 0.02 - roam.vz) * dt;
@@ -133,19 +135,30 @@ export async function createFauna({ scene, world, rand = Math.random }) {
     for (const b of birds) {
       b.a += b.w * dt;
       const cx = b.flock ? roam.x : TOWER.x, cz = b.flock ? roam.z : TOWER.z;
-      const y = b.h + Math.sin(t * 0.7 + b.ph) * 1.2;
+      const y = b.h + Math.sin(t * 0.7 + b.ph) * 1.2, sg = Math.sign(b.w);
       _c.set(cx + Math.cos(b.a) * b.r, y, cz + Math.sin(b.a) * b.r);
-      _f.set(-Math.sin(b.a) * Math.sign(b.w), 0, Math.cos(b.a) * Math.sign(b.w));      // sens du vol
-      _r.set(_f.z, 0, -_f.x);                                                          // l'aile droite
-      // battements, avec des temps de plané
-      const glide = Math.sin(t * 0.9 + b.ph) > 0.3, flap = glide ? 0.15 : Math.sin(t * 13 + b.ph * 3) * 0.6;
-      const span = b.s * 2.2, tipY = flap * span;
-      const v = (x, yy, z) => { bp[o++] = x; bp[o++] = yy; bp[o++] = z; };
-      const nose = [_c.x + _f.x * b.s, y, _c.z + _f.z * b.s], tail = [_c.x - _f.x * b.s * 1.4, y, _c.z - _f.z * b.s * 1.4];
-      for (const sgn of [1, -1]) { v(...nose); v(...tail); v(_c.x + _r.x * span * sgn - _f.x * b.s * 0.4, y + tipY, _c.z + _r.z * span * sgn - _f.z * b.s * 0.4); }
-      v(...nose); v(...tail); v(_c.x, y - b.s * 0.25, _c.z);
+      _f.set(-Math.sin(b.a) * sg, 0, Math.cos(b.a) * sg);   // sens du vol
+      _r.set(_f.z, 0, -_f.x);                                // vers l'aile droite
+      // battements avec des temps de plané ; l'aile se plie au coude
+      const glide = Math.sin(t * 0.9 + b.ph) > 0.35, ph = t * 11 + b.ph * 3;
+      const e = glide ? 0.05 : Math.sin(ph) * 0.11, tip = glide ? 0.02 : Math.sin(ph - 0.6) * 0.2;
+      const S = b.s * 0.55; // envergure ≈ 0,6 m, celle d'un pigeon
+      const P = (f, r, u) => [_c.x + (_f.x * f + _r.x * r) * S, _c.y + u * S, _c.z + (_f.z * f + _r.z * r) * S];
+      const tri = (A, B, C) => { for (const v of [A, B, C]) { bp[o++] = v[0]; bp[o++] = v[1]; bp[o++] = v[2]; } };
+      // corps (double pyramide allongée) et tête
+      const nose = P(0.32, 0, 0.02), tail0 = P(-0.22, 0, 0), top = P(0.02, 0, 0.07), bot = P(0.02, 0, -0.07), L = P(0.02, -0.07, 0), R = P(0.02, 0.07, 0);
+      tri(nose, top, R); tri(nose, R, bot); tri(nose, bot, L); tri(nose, L, top);
+      tri(tail0, R, top); tri(tail0, bot, R); tri(tail0, L, bot); tri(tail0, top, L);
+      // queue en éventail
+      tri(tail0, P(-0.46, -0.11, 0.0), P(-0.48, 0, 0.0)); tri(tail0, P(-0.48, 0, 0.0), P(-0.46, 0.11, 0.0));
+      // ailes : bras (quadrilatère) puis main (triangle effilé)
+      for (const k of [1, -1]) {
+        const r0f = P(0.1, 0.06 * k, 0.02), r0b = P(-0.08, 0.06 * k, 0.02), ef = P(0.06, 0.42 * k, e), eb = P(-0.14, 0.42 * k, e), tp = P(-0.16, 0.95 * k, e + tip);
+        tri(r0f, ef, eb); tri(r0f, eb, r0b); tri(ef, tp, eb); tri(ef, P(0.0, 0.7 * k, e + tip * 0.6), tp); tri(r0b, eb, P(-0.12, 0.2 * k, 0.01)); 
+      }
     }
     birdGeo.attributes.position.needsUpdate = true;
+    birdGeo.computeVertexNormals();
   }
 
   let started = false;

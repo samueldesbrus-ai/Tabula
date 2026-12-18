@@ -263,7 +263,7 @@ async function start(hotData) {
     tension: on => setTension(on),
     dodging: () => rollT > 0.1,
     acc: () => wallet.get().porte,
-    teleport: v => { pos.copy(v); vy = 0; speed = 0; camTargetY = v.y; player.sitting = false; seatT = null; },
+    teleport: v => { resetMoves(); pos.copy(v); vy = 0; speed = 0; camTargetY = v.y; player.sitting = false; seatT = null; },
     ui: {
       ammo: (n, k) => {
         if (n !== lastAmmo || k < 1) { lastAmmo = n; $('ammo').innerHTML = [0, 1, 2].map(i => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + (k < 1 ? `<b style="width:${Math.round(k * 100)}%"></b>` : ''); }
@@ -810,6 +810,15 @@ async function start(hotData) {
     return best;
   }
 
+  // distance d'un point au volume solide le plus proche (boîtes de collision)
+  function clearance(c) {
+    let best = 9;
+    for (const b of world.solidsNear(c.x, c.z, 1.4)) {
+      const dx = Math.max(b.x0 - c.x, 0, c.x - b.x1), dy = Math.max(b.y0 - c.y, 0, c.y - b.y1), dz = Math.max(b.z0 - c.z, 0, c.z - b.z1);
+      const d = Math.hypot(dx, dy, dz); if (d < best) best = d;
+    }
+    return best;
+  }
   // déplacement horizontal avec collisions (cercle contre boîtes)
   const RAD = 0.3;
   function pushOut() {
@@ -844,9 +853,11 @@ async function start(hotData) {
   function wallAt(dx, dz, y, reach = 0.62, from = pos) {
     const px = from.x + dx * reach, pz = from.z + dz * reach;
     for (const s of world.solidsNear(px, pz, 0.8)) {
-      if (y < s.y0 || y > s.y1 || px < s.x0 || px > s.x1 || pz < s.z0 || pz > s.z1 || s.piece) continue;
+      if (y < s.y0 || y > s.y1 || px < s.x0 || px > s.x1 || pz < s.z0 || pz > s.z1 || s.piece || s.post) continue;
       const ox = Math.max(s.x0 - from.x, 0, from.x - s.x1), oz = Math.max(s.z0 - from.z, 0, from.z - s.z1);
       if (ox < 0.05 && oz < 0.05) continue; // on est dedans
+      // une face trop étroite (poteau, pilier) n'est pas un mur
+      if ((ox >= oz ? s.z1 - s.z0 : s.x1 - s.x0) < 0.7) continue;
       return ox >= oz ? { s, nx: from.x > s.x1 ? 1 : -1, nz: 0 } : { s, nx: 0, nz: from.z > s.z1 ? 1 : -1 };
     }
     return null;
@@ -861,10 +872,28 @@ async function start(hotData) {
     return true;
   }
   function endWall(fallSpeed = 0) { wall = null; player.climb = 0; vy = fallSpeed; grounded = false; }
-  // rétablissement : passer par-dessus le rebord
-  function mantle(top, fx, fz) {
-    climb = { t: 0, d: 0.6, x0: pos.x, z0: pos.z, y0: pos.y, x1: pos.x + fx * 0.75, z1: pos.z + fz * 0.75, top };
-    endWall(); player.gesture(0.6); sfx('wood', 0.5);
+  // repartir d'ailleurs (réapparition, téléportation) : on lâche mur, rebord et grappin
+  function resetMoves() { if (hook) endHook(); wall = null; climb = null; leap = 0; player.climb = 0; }
+  // un sol stable sous tout le corps (pas le dessus étroit d'un parapet ou d'un créneau)
+  function footing(x, z, g) {
+    for (const [dx, dz] of [[0.22, 0], [-0.22, 0], [0, 0.22], [0, -0.22]]) if (Math.abs(world.groundAt(x + dx, z + dz, g + 0.3, 0) - g) > 0.12) return false;
+    return true;
+  }
+  // où poser les pieds devant soi : le premier sol stable, entre yLo et yHi, où le corps tient en entier
+  function findLanding(fx, fz, yLo, yHi, r0 = 0.55, r1 = 1.75) {
+    for (let r = r0; r <= r1 + 1e-6; r += 0.15) {
+      const x = pos.x + fx * r, z = pos.z + fz * r, g = world.groundAt(x, z, yHi, 0);
+      if (g < yLo || g > yHi || bodyBlocked(x, g, z) || !footing(x, z, g)) continue;
+      let peak = g; // le plus haut obstacle à franchir en chemin (parapet, créneaux)
+      for (let k = 0.15; k < r; k += 0.15) peak = Math.max(peak, world.groundAt(pos.x + fx * k, pos.z + fz * k, yHi + 0.8, 0));
+      return { x, z, y: g, peak };
+    }
+    return null;
+  }
+  // rétablissement : passer par-dessus le rebord, jusqu'à un sol où l'on tient debout
+  function mantleTo(L, d = 0.6) {
+    climb = { t: 0, d: d + Math.max(0, L.peak - L.y) * 0.25, x0: pos.x, z0: pos.z, y0: pos.y, x1: L.x, z1: L.z, top: L.y, peak: Math.max(L.peak, L.y) };
+    endWall(); player.climb = 0; player.gesture(d); sfx('wood', 0.5);
   }
   function updateWall(dt, mx, my) {
     const fx = -wall.nx, fz = -wall.nz;                       // face au mur
@@ -880,8 +909,9 @@ async function start(hotData) {
     heading_ = Math.atan2(fx, fz);
     // en haut du mur : plus rien à hauteur de poitrine, mais un rebord sous les mains
     if (!wallAt(fx, fz, pos.y + 1.25)) {
-      const top = world.groundAt(pos.x + fx * 0.75, pos.z + fz * 0.75, pos.y + 2.2, 0);
-      if (top > pos.y + 0.3 && world.groundAt(pos.x + fx * 0.75, pos.z + fz * 0.75, top + 1.7, 0) <= top + 0.05) return mantle(top, fx, fz);
+      // vraiment en haut (et pas devant une fenêtre) : plus de mur non plus au-dessus de la tête
+      const L = !wallAt(fx, fz, pos.y + 1.9) && findLanding(fx, fz, pos.y - 0.6, pos.y + 2.2);
+      if (L) return mantleTo(L);
       if (!wallAt(fx, fz, pos.y + 0.4)) return endWall();     // le mur s'arrête : on lâche
     }
     // descendu jusqu'au sol
@@ -935,9 +965,16 @@ async function start(hotData) {
   function arriveHook() {
     const h = hook; hook = null; rope.hide(); vy = 0;
     if (game.net()) game.netDirty?.();
-    if (h.top) { pos.copy(h.T); grounded = true; airTime = 0; player.land(false); sfx('step', 1.4); return; }
+    if (h.top) {
+      // sur le dessus : on glisse vers le centre de la surface jusqu'à tenir debout en entier
+      const cx = (h.s.x0 + h.s.x1) / 2, cz = (h.s.z0 + h.s.z1) / 2, P = h.T.clone();
+      for (let n = 0; n < 8 && (bodyBlocked(P.x, P.y, P.z) || !footing(P.x, P.z, P.y)); n++) { P.x += (cx - P.x) * 0.3; P.z += (cz - P.z) * 0.3; P.y = world.groundAt(P.x, P.z, h.s.y1 + 0.5, 0.6); }
+      pos.copy(P); grounded = true; airTime = 0; player.land(false); sfx('step', 1.4); return;
+    }
     const fx = -h.nx, fz = -h.nz;
-    if ((h.s.y1 - pos.y < 2.1 || h.s.y1 - h.at.y < 1.3) && world.groundAt(pos.x + fx * 0.75, pos.z + fz * 0.75, h.s.y1 + 1.7, 0) <= h.s.y1 + 0.05) return mantle(h.s.y1, fx, fz);
+    if (h.s.y1 - pos.y < 2.1 || h.s.y1 - h.at.y < 1.3) { const L = findLanding(fx, fz, pos.y - 0.6, h.s.y1 + 1.2); if (L) return mantleTo(L); }
+    // accroché si bas qu'on touche terre : on reste debout au pied du mur
+    if (pos.y - world.groundAt(pos.x, pos.z, pos.y + 0.3, 0.45) < 0.4) { grounded = false; return; }
     stamina = Math.max(stamina, 0.45); exhausted = false;
     if (!startWall({ s: h.s, nx: h.nx, nz: h.nz })) grounded = false;
   }
@@ -963,20 +1000,8 @@ async function start(hotData) {
 
   function tryGrab() {
     const fx = Math.sin(heading_), fz = Math.cos(heading_);
-    for (const reach of [0.55, 0.8, 1.05]) {
-      const px = pos.x + fx * reach, pz = pos.z + fz * reach;
-      const top = world.groundAt(px, pz, pos.y + 2.7, 0);
-      const rise = top - pos.y, fromGround = top - takeoffY;
-      if (rise < 0.3 || rise > 1.9 || fromGround < 0.5) continue;
-      // de la place au-dessus du rebord ?
-      if (world.groundAt(px, pz, top + 1.8, 0) > top + 0.05) continue;
-      const ex = pos.x + fx * (reach + 0.25), ez = pos.z + fz * (reach + 0.25);
-      if (world.groundAt(ex, ez, top + 1.8, 0) > top + 0.4) continue;
-      climb = { t: 0, d: 0.75, x0: pos.x, z0: pos.z, y0: pos.y, x1: px + fx * 0.15, z1: pz + fz * 0.15, top };
-      player.gesture(0.75);
-      sfx('wood', 0.5);
-      return true;
-    }
+    const L = findLanding(fx, fz, pos.y + 0.3, pos.y + 1.9, 0.55, 1.4);
+    if (L && L.y - takeoffY >= 0.5) { mantleTo(L, 0.75); return true; }
     // pas de rebord à portée : on s'accroche au mur
     const w = wallAt(fx, fz, pos.y + 1.1) || wallAt(fx, fz, pos.y + 0.6);
     return w ? startWall(w) : false;
@@ -1050,9 +1075,11 @@ async function start(hotData) {
     if (climb) {
       climb.t += dt;
       const k = Math.min(1, climb.t / climb.d);
-      const up = smooth(0, 0.6, k), fw = smooth(0.45, 1, k);
+      const fw = smooth(0.45, 1, k), pk = Math.max(climb.peak ?? climb.top, climb.top);
       pos.x = lerp(climb.x0, climb.x1, fw); pos.z = lerp(climb.z0, climb.z1, fw);
-      pos.y = lerp(climb.y0, climb.top, up) + Math.sin(Math.PI * fw) * 0.12;
+      // au-dessus du plus haut obstacle (parapet, créneaux) avant d'avancer, puis on se pose
+      pos.y = pk > climb.top + 0.05 ? (k < 0.55 ? lerp(climb.y0, pk + 0.12, smooth(0, 0.55, k)) : lerp(pk + 0.12, climb.top, smooth(0.7, 1, k)))
+        : lerp(climb.y0, climb.top, smooth(0, 0.6, k)) + Math.sin(Math.PI * fw) * 0.12;
       vy = 0;
       if (k >= 1) { pos.set(climb.x1, climb.top, climb.z1); climb = null; grounded = true; airTime = 0; player.land(false); }
     }
@@ -1112,13 +1139,27 @@ async function start(hotData) {
     }
     camTargetY = lerp(camTargetY ?? pos.y, pos.y, 1 - Math.exp(-dt * 10));
     // sous un plafond ? caméra d'épaule plus proche, pas de vue plongeante, lumière d'appoint
-    const roof = world.solidAt(pos.x, pos.y + 2.4, pos.z) || world.solidAt(pos.x, pos.y + 3.2, pos.z);
+    // (un auvent à 2,6 m compte : on cherche un plafond de 2 à 3,6 m au-dessus des pieds)
+    let roof = false; for (let hy = 2.0; hy <= 3.6 && !roof; hy += 0.2) roof = world.solidAt(pos.x, pos.y + hy, pos.z);
     indoorK = lerp(indoorK, roof ? 1 : 0, 1 - Math.exp(-dt * 4));
     const side = lerp(portrait ? 0.32 : 0.55, 0.42, indoorK);
     target.set(pos.x + Math.cos(yaw) * side, camTargetY + lerp(1.55, 1.45, indoorK), pos.z - Math.sin(yaw) * side);
+    // le point visé (au-dessus de l'épaule) est trop près d'un poteau ou d'un mur : on vise la tête, toujours libre
+    if (clearance(target) < 0.32) target.set(pos.x, camTargetY + 1.5, pos.z);
+    for (let k = 0; k < 4 && clearance(target) < 0.3; k++) target.y -= 0.15; // plafond juste au-dessus (auvent) : on vise un peu plus bas
     const dWant = lerp(dist, 2.3, indoorK), pMax = lerp(1.25, 0.3, indoorK);
     const offAt = pp => new THREE.Vector3(Math.sin(yaw) * Math.cos(pp), Math.sin(pp), Math.cos(yaw) * Math.cos(pp));
-    const clearAt = pp => { const o = offAt(pp); ray.set(target, o); ray.far = dWant; const h = ray.intersectObjects(world.occluders, false)[0]; return Math.min(h ? h.distance : dWant, rayHit(target, o, dWant)); };
+    // la caméra a une épaisseur : cinq rayons (centre et quatre bords), on garde le plus court
+    const camRight = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), camUp = new THREE.Vector3(0, 1, 0), _o = new THREE.Vector3();
+    const clearAt = pp => {
+      const o = offAt(pp); let best = dWant;
+      for (const [a, b] of [[0, 0], [0.24, 0], [-0.24, 0], [0, 0.2], [0, -0.2]]) {
+        _o.copy(target).addScaledVector(camRight, a).addScaledVector(camUp, b);
+        ray.set(_o, o); ray.far = best; const h = ray.intersectObjects(world.occluders, false)[0];
+        best = Math.min(best, h ? h.distance : best, rayHit(_o, o, best));
+      }
+      return best;
+    };
     // un mur bouche la vue : dehors on passe au-dessus (vue plongeante), dedans on se rapproche
     const pBase = Math.min(pitch, pMax);
     let wantPitch = pBase, hd = clearAt(pBase);
@@ -1129,8 +1170,11 @@ async function start(hotData) {
     const off = offAt(camPitch);
     hd = Math.min(hd, clearAt(camPitch));
     // jamais derrière un mur : on s'arrête 25 cm devant l'obstacle, même tout près du héros
-    const want = hd < dWant ? Math.max(0.35, hd - 0.25) : dWant;
+    const want = hd < dWant ? Math.max(0.35, hd - 0.3) : dWant;
     camDist = want < camDist ? want : lerp(camDist, want, 1 - Math.exp(-dt * 3));
+    // garde finale : la caméra ne finit jamais dans un mur, un toit ou un poteau
+    const inside = d => clearance(_o.copy(target).addScaledVector(off, d)) < 0.2;
+    for (let n = 0; n < 16 && camDist > 0.12 && inside(camDist); n++) camDist = Math.max(0.12, camDist - 0.25);
     fillIn.intensity = 1.6 * indoorK; fillIn.position.set(pos.x, pos.y + 2.0, pos.z);
     // héros transparent quand la caméra est collée à lui
     const fade = smooth(0.5, 1.1, camDist);
@@ -1209,7 +1253,7 @@ async function start(hotData) {
       state, world, player, game, join: (c, r) => joinRoom(c, r),
       set(o) {
         if (o.a !== undefined) state.a = o.a;
-        if (o.x !== undefined) { pos.x = o.x; pos.z = o.z; if (o.y !== undefined) pos.y = o.y; else pos.y = world.groundAt(o.x, o.z, 50, 0); camTargetY = pos.y; }
+        if (o.x !== undefined) { resetMoves(); pos.x = o.x; pos.z = o.z; if (o.y !== undefined) pos.y = o.y; else pos.y = world.groundAt(o.x, o.z, 50, 0); camTargetY = pos.y; }
         if (o.h !== undefined) heading_ = o.h;
         if (o.yaw !== undefined) yaw = o.yaw;
         if (o.pitch !== undefined) pitch = o.pitch;
@@ -1218,6 +1262,7 @@ async function start(hotData) {
         if (o.speed !== undefined) this.forceSpeed = o.speed;
         if (o.sit) sitToggle();
         if (o.jump) jumpQueued = true;
+        if (o.jumpHeld !== undefined) jumpHeld = o.jumpHeld;
         if (o.gesture) player.gesture(o.gesture);
         if (o.shoot) shoot(o.shoot === 'auto');
         if (o.act) doAction();
@@ -1236,6 +1281,7 @@ async function start(hotData) {
       fauna: () => fauna, rope: () => rope, fireHook: () => fireHook(), hookState: () => hook ? { phase: hook.phase, top: hook.top, k: hook.k, at: hook.at.toArray().map(v => +v.toFixed(1)) } : null, hookOn: () => game.hookOn(), hookCd: () => hookCd,
       climbState: () => ({ wall: !!wall, stamina: +stamina.toFixed(2), exhausted, climb: !!climb }),
       step(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) update(dt); renderer.render(scene, camera); },
+      tick(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) update(dt); },
       info() { return { bot: game.B.pos.toArray().map(v => +v.toFixed(1)), bstate: game.B.state, phase: game.S.phase, status: $('status').textContent, info: renderer.info.render, label: actLabel.textContent, hidden: actBox.hidden, pos: pos.toArray().map(v => +v.toFixed(2)), grounded, chunks: world.chunks.size, stun: game.S.meStun, flags: Object.fromEntries(Object.entries(game.S.flags).map(([k, f]) => [k, { v: f.v, c: f.carrier, at: f.at && f.at.toArray().map(v => +v.toFixed(1)), b: !!f.base }])), toast: $('toast').textContent, end: !$('endScreen').hidden && $('endTitle').textContent }; },
     };
     $('intro').hidden = true;

@@ -600,6 +600,7 @@ export function createGame(E) {
         if (pc) { const from = B.pos.clone().add(new THREE.Vector3(0, 1.4, 0)); const to = new THREE.Vector3(pc.sp.x, pc.sp.y + 1.1, pc.sp.z); fire('bot', from, to.sub(from).normalize()); bot.shoot(); B.cd = 0.7; }
       }
       if (B.idle > 3) { B.idle = 0; B.path = null; B.vy = 6.6; }
+      if (B.see > 0 && dP < 18) bot.ready(1); // il lève son arme quand il te voit
       // face au joueur quand il le voit
       const look = B.see > 0 && dP < 18 ? Math.atan2(pos.x - B.pos.x, pos.z - B.pos.z) : (vx || vz ? Math.atan2(vx, vz) : B.heading);
       const df = Math.atan2(Math.sin(look - B.heading), Math.cos(look - B.heading));
