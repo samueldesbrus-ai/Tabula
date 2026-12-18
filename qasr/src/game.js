@@ -412,7 +412,7 @@ export function createGame(E) {
         const sh = world.solidHit(p.x, p.y, p.z);
         if (sh) { hit = true; puff(p, s.owner === 'me' ? '#5dffd8' : '#ff5fc8'); if (sh.piece) pieceHit(sh.piece, s.owner); else sfx('thud', 1); }
         else if (s.owner === 'me' && NET && NET.opp && !(B.stun > 0) && capsuleHit(p, B.pos)) { hit = true; puff(p, '#5dffd8'); bot.flash(); E.feel?.('hit'); }
-        else if (s.owner === 'me' && !NET && !(B.stun > 0) && B.inv <= 0 && capsuleHit(p, B.pos)) { hit = true; puff(p, '#5dffd8'); stun('bot'); sfx('hit'); ui.hit(); addPts(10); bot.flash(); E.feel?.('hit'); }
+        else if (s.owner === 'me' && !NET && !(B.stun > 0) && !(B.inv > 0) && capsuleHit(p, B.pos)) { hit = true; puff(p, '#5dffd8'); stun('bot'); sfx('hit'); ui.hit(); addPts(10); bot.flash(); E.feel?.('hit'); }
         else if (s.owner === 'bot' && !(S.meStun > 0) && capsuleHit(p, pos)) { hit = true; puff(p, '#ff5fc8'); stun('me', s.from); }
       }
       if (hit) { scene.remove(s.m); S.shots.splice(i, 1); }
