@@ -65,22 +65,40 @@ export class Forum {
     for (const col of ['texte TEXT', 'auteur TEXT', 'avatar TEXT', 'maj INTEGER']) {
       try { this.sql.exec(`ALTER TABLE notes ADD COLUMN ${col}`); } catch (e) { /* déjà là */ }
     }
+    // étoiles vérifiées : duels comptés par la salle, solo plafonné (la colonne etoiles, déclarée par le client, n'est plus lue)
+    for (const col of ['duel INTEGER DEFAULT 0', 'solo INTEGER DEFAULT 0', 'jour TEXT', 'solo_jour INTEGER DEFAULT 0']) {
+      try { this.sql.exec(`ALTER TABLE classement ADD COLUMN ${col}`); } catch (e) { /* déjà là */ }
+    }
   }
 
-  // classement des étoiles (victoires) d'un jeu
+  // classement des étoiles (victoires) d'un jeu : duels validés par la salle + solo plafonné
   classement(jeu, uid) {
     if (!JEUX.includes(jeu)) return { erreur: 'Jeu inconnu' };
-    const top = this.rows('SELECT pseudo, avatar, etoiles, uid FROM classement WHERE jeu = ? AND etoiles > 0 ORDER BY etoiles DESC, maj ASC LIMIT 20', jeu)
-      .map((r, i) => ({ rang: i + 1, pseudo: r.pseudo, avatar: r.avatar, etoiles: r.etoiles, moi: r.uid === uid }));
+    const top = this.rows('SELECT pseudo, avatar, duel + solo AS n, duel, uid FROM classement WHERE jeu = ? AND duel + solo > 0 ORDER BY n DESC, maj ASC LIMIT 20', jeu)
+      .map((r, i) => ({ rang: i + 1, pseudo: r.pseudo, avatar: r.avatar, etoiles: r.n, duels: r.duel, moi: r.uid === uid }));
     return { top };
   }
-  score(b) {
+  // une victoire en solo : au plus une toutes les 90 s et 10 par jour et par appareil
+  score(b, ip) {
     if (!JEUX.includes(b.jeu) || !uidValide(b.uid)) return { erreur: 'Score impossible' };
-    const e = Math.floor(+b.etoiles);
-    if (!(e >= 0 && e <= 100000)) return { erreur: 'Score impossible' };
+    if (!b.solo) return { ok: true, ignore: true }; // anciennes versions : total déclaré, plus pris en compte
+    const att = this.freine(['solo:' + b.jeu + ':' + b.uid, 'soloip:' + ip], 90e3);
+    if (att) return { ok: false, attendre: att };
+    const jour = new Date().toISOString().slice(0, 10);
+    const r = this.one('SELECT jour, solo_jour FROM classement WHERE jeu = ? AND uid = ?', b.jeu, b.uid);
+    if (r && r.jour === jour && r.solo_jour >= 10) return { ok: false, plafond: true };
     const pseudo = propre(b.pseudo, MAX_PSEUDO) || 'Anonyme', avatar = AVATARS.includes(b.avatar) ? b.avatar : 'lueur';
-    this.sql.exec(`INSERT INTO classement (jeu, uid, pseudo, avatar, etoiles, maj) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (jeu, uid) DO UPDATE SET pseudo = excluded.pseudo, avatar = excluded.avatar, etoiles = MAX(etoiles, excluded.etoiles), maj = excluded.maj`, b.jeu, b.uid, pseudo, avatar, e, Date.now());
+    this.sql.exec(`INSERT INTO classement (jeu, uid, pseudo, avatar, etoiles, maj, duel, solo, jour, solo_jour) VALUES (?, ?, ?, ?, 0, ?, 0, 1, ?, 1)
+      ON CONFLICT (jeu, uid) DO UPDATE SET pseudo = excluded.pseudo, avatar = excluded.avatar, solo = solo + 1,
+        solo_jour = CASE WHEN jour = excluded.jour THEN solo_jour + 1 ELSE 1 END, jour = excluded.jour, maj = excluded.maj`, b.jeu, b.uid, pseudo, avatar, Date.now(), jour);
+    return { ok: true };
+  }
+  // une victoire de duel, constatée par la salle (appel interne, jamais exposé au public)
+  victoireDuel(b) {
+    if (!JEUX.includes(b.jeu) || !uidValide(b.uid)) return { erreur: 'Victoire impossible' };
+    const pseudo = propre(b.pseudo, MAX_PSEUDO) || 'Anonyme', avatar = AVATARS.includes(b.avatar) ? b.avatar : 'lueur';
+    this.sql.exec(`INSERT INTO classement (jeu, uid, pseudo, avatar, etoiles, maj, duel, solo) VALUES (?, ?, ?, ?, 0, ?, 1, 0)
+      ON CONFLICT (jeu, uid) DO UPDATE SET pseudo = excluded.pseudo, avatar = excluded.avatar, duel = duel + 1, maj = excluded.maj`, b.jeu, b.uid, pseudo, avatar, Date.now());
     return { ok: true };
   }
 
@@ -102,7 +120,8 @@ export class Forum {
       else if (m === 'POST' && p === '/api/reaction') r = this.reagir(body);
       else if (m === 'POST' && p === '/api/note') r = this.noter(body, ip);
       else if (m === 'GET' && p === '/api/classement') r = this.classement(url.searchParams.get('jeu'), url.searchParams.get('uid'));
-      else if (m === 'POST' && p === '/api/classement') r = this.score(body);
+      else if (m === 'POST' && p === '/api/classement') r = this.score(body, ip);
+      else if (m === 'POST' && p === '/interne/victoire') r = this.victoireDuel(body); // seulement depuis une Salle
       else if (m === 'GET' && p === '/api/avis') r = this.avis(url.searchParams.get('jeu'), url.searchParams.get('uid'));
       else if (m === 'POST' && p === '/api/admin/verifier') r = admin ? { ok: true } : { erreur: 'Code incorrect' };
       else if (m === 'POST' && p === '/api/admin/supprimer') r = admin ? this.supprimer(body) : { erreur: 'Code incorrect' };
@@ -299,7 +318,12 @@ export class Forum {
 // ---------------------------------------------------------------
 // Salle de jeu : relais temps réel entre quelques joueurs (6 au plus).
 // Chaque joueur envoie son état complet ; la salle le renvoie aux autres
-// avec son identifiant. Rien n'est gardé : une salle vide s'éteint.
+// avec son identifiant, et garde le dernier état de chacun : un nouvel
+// arrivant le reçoit tout de suite, même si les autres joueurs ont mis
+// le jeu en arrière-plan. Quand un joueur part, son état est effacé.
+// La salle note aussi qui gagne : une victoire de duel ne compte au
+// classement que si le perdant l'a reconnue, que les deux appareils
+// sont différents et que la manche a duré au moins une minute.
 // ---------------------------------------------------------------
 export class Salle {
   constructor(ctx, env) { this.ctx = ctx; this.env = env; }
@@ -309,9 +333,15 @@ export class Salle {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     const peer = 'p' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+    const jeu = (new URL(req.url).pathname.match(/^\/salle\/([a-z0-9-]{2,20})\//) || [])[1] || '';
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({ peer });
+    server.serializeAttachment({ peer, jeu });
     server.send(JSON.stringify({ moi: peer }));
+    // les joueurs déjà là : leur dernier état, sans attendre qu'ils parlent
+    const vivants = new Set(socks.map(w => (w.deserializeAttachment() || {}).peer));
+    for (const [k, v] of await this.ctx.storage.list({ prefix: 'p:' })) {
+      if (vivants.has(k.slice(2))) server.send(v); else await this.ctx.storage.delete(k);
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
   diffuse(from, txt) {
@@ -322,12 +352,45 @@ export class Salle {
     const { peer } = ws.deserializeAttachment() || {};
     if (!peer) return;
     let d; try { d = JSON.parse(msg); } catch (e) { return; }
+    if (d && d.ping) { try { ws.send('{"pong":1}'); } catch (e) {} return; } // le client vérifie que sa connexion vit encore
     if (d && d.bonjour) this.diffuse(ws, JSON.stringify({ bonjour: peer }));
-    else if (d && d.p && typeof d.p === 'object') this.diffuse(ws, JSON.stringify({ peer, p: d.p }));
+    else if (d && d.p && typeof d.p === 'object') {
+      const txt = JSON.stringify({ peer, p: d.p });
+      this.diffuse(ws, txt);
+      // mémoire de la salle : au plus un enregistrement par seconde et par joueur (et toujours une fin de manche)
+      this.dern ||= new Map();
+      const t = Date.now(), sig = d.p.ph + '|' + d.p.g + '|' + d.p.win + '|' + d.p.lost, prev = this.dern.get(peer);
+      if (!prev || t - prev.t > 1000 || prev.sig !== sig) { this.dern.set(peer, { t, sig }); await this.ctx.storage.put('p:' + peer, txt); }
+      await this.suivre(ws, d.p);
+    }
+  }
+  async suivre(ws, p) {
+    const a = ws.deserializeAttachment() || {};
+    if ((p.r !== 'a' && p.r !== 'b') || typeof p.g !== 'number') return;
+    const avant = JSON.stringify(a);
+    if (a.r !== p.r || a.g !== p.g) { a.r = p.r; a.g = p.g; a.t0 = Date.now(); }
+    if (uidValide(p.uid)) { a.uid = p.uid; a.ps = propre(p.ps, MAX_PSEUDO); a.av = AVATARS.includes(p.av) ? p.av : 'lueur'; }
+    a.win = p.win === a.r ? a.g : null;           // « j'ai gagné la manche g »
+    a.lost = typeof p.lost === 'number' ? p.lost : null; // « j'ai perdu la manche g »
+    if (JSON.stringify(a) !== avant) ws.serializeAttachment(a);
+    // une victoire reconnue par l'autre joueur ?
+    const tous = this.ctx.getWebSockets().map(w => ({ w, a: w.deserializeAttachment() || {} }));
+    for (const W of tous) {
+      const x = W.a;
+      if (!x.win || x.cred === x.win || !x.uid || !JEUX.includes(x.jeu)) continue;
+      const perdant = tous.find(L => L.a.r && L.a.r !== x.r && L.a.lost === x.win && L.a.uid && L.a.uid !== x.uid);
+      if (!perdant || Date.now() - (x.t0 || Date.now()) < +(this.env.DUREE_MIN ?? 60e3)) continue; // DUREE_MIN : réglable pour les tests
+      x.cred = x.win; W.w.serializeAttachment(x);
+      try {
+        await this.env.FORUM.get(this.env.FORUM.idFromName('forum')).fetch('https://salle/interne/victoire', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jeu: x.jeu, uid: x.uid, pseudo: x.ps, avatar: x.av }),
+        });
+      } catch (e) { /* le classement attendra */ }
+    }
   }
   async webSocketClose(ws) {
     const { peer } = ws.deserializeAttachment() || {};
-    if (peer) this.diffuse(ws, JSON.stringify({ parti: peer }));
+    if (peer) { this.diffuse(ws, JSON.stringify({ parti: peer })); await this.ctx.storage.delete('p:' + peer); }
     try { ws.close(); } catch (e) {}
   }
   async webSocketError(ws) { return this.webSocketClose(ws); }
