@@ -16,7 +16,7 @@ Version publiée : <https://samueldesbrus-ai.github.io/tabula/qasr/>
 | `assets/models/` | Modèles d'origine en pleine qualité : 4 tenues (`.glb`), animations (`anims.glb`), pistolet (`gun.obj`). |
 | `tex/`, `skins/` | Textures du décor et coloris des tenues (`.webp`), chargées telles quelles par le jeu. |
 | `tools/slim.mjs` | Allège les modèles d'origine en modèles de jeu (`models/`). |
-| `tools/animals.mjs` | Allège les animaux d'origine (`assets/models/donkey|horse|fox.glb`, pack « Ultimate Animated Animals » de Quaternius, CC0, convertis de FBX par FBX2glTF 0.9.7). |
+| `tools/animals.mjs` | Allège les animaux d'origine (`assets/models/` : donkey, horse, fox, pack « Ultimate Animated Animals » de Quaternius, CC0, convertis de FBX par FBX2glTF 0.9.7). |
 | `tools/pack.mjs` | Régénère les fichiers encodés depuis `models/` (et le pistolet depuis `assets/models/gun.obj`). |
 | `tools/test_chargement.py` | Test : ouvre le jeu, clique « Entrer », vérifie qu'une partie solo démarre. |
 | `tools/historique/` | Scripts qui ont servi à fabriquer les modèles (voir plus bas). |
