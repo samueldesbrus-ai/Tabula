@@ -131,7 +131,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 <div id="timer" hidden>8:00</div>
 <div id="lives">❤️❤️❤️</div>
 <div id="gadgets"><button id="sonarBtn" aria-label="Sonar"><span>📡</span><small>Sonar</small></button><button id="decoyBtn" aria-label="Leurre"><span>🚩</span><small>Leurre</small></button></div>
-<div id="alertFx"></div><div id="ptsFx"></div><div id="shieldIco" hidden>🛡️</div>
+<div id="stam" hidden></div><div id="alertFx"></div><div id="ptsFx"></div><div id="shieldIco" hidden>🛡️</div>
 <div id="buildBar" hidden><div id="buildMat"></div></div>
 <div id="moves">
   <button id="shootBtn" aria-label="Tirer"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h12l2-2h3v6h-3l-2-2H9l-1.5 6H4.5L6 11H3z" fill="#2fd6e6" stroke="#0d3a46" stroke-width="1.3"/><circle cx="21" cy="10" r="1.6" fill="#7dffcf"/><path d="M8 9V7.5h4V9" stroke="#ffc94a" stroke-width="1.6"/></svg></button>
@@ -210,6 +210,8 @@ body.intro>*:not(#intro):not(canvas):not(script){visibility:hidden}
 #gadgets button.cd::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,.55);transform-origin:bottom;transform:scaleY(var(--cd))}
 #gadgets button:disabled{opacity:.35}
 #alertFx{position:fixed;inset:0;pointer-events:none;transition:box-shadow .4s}
+#stam{position:fixed;left:calc(50% + 52px);top:calc(50% - 10px);width:36px;height:36px;border-radius:50%;pointer-events:none;background:conic-gradient(#9dff7a calc(var(--v,1) * 360deg),rgba(20,12,6,.45) 0);-webkit-mask:radial-gradient(circle,transparent 10px,#000 11px);mask:radial-gradient(circle,transparent 10px,#000 11px);filter:drop-shadow(0 1px 3px rgba(0,0,0,.5))}
+#stam.low{background:conic-gradient(#ff5a4a calc(var(--v,1) * 360deg),rgba(20,12,6,.45) 0);animation:tutoP .5s infinite}
 #alertFx.stolen{box-shadow:inset 0 0 90px 20px rgba(220,30,40,.55);animation:tutoP .9s infinite}
 #alertFx.carry{box-shadow:inset 0 0 80px 14px rgba(255,200,60,.45)}
 #ptsFx{position:fixed;left:50%;top:38%;pointer-events:none}
