@@ -11,11 +11,12 @@ Version publiée : <https://samueldesbrus-ai.github.io/tabula/qasr/>
 | `index.html` | Page du jeu : interface, styles, chargement de `game.js`. C'est aussi une source (non minifiée). |
 | `game.js` | Bundle publié : Three.js et le jeu, minifiés. **Généré**, ne pas modifier à la main. |
 | `src/` | Sources lisibles du jeu (modules ES). |
-| `models/*.glb` | Modèles chargés par le jeu : 4 tenues et les animations, allégés. **Générés** depuis `assets/models/` par `tools/slim.mjs`. |
-| `hero-data.js`, `outfit-*.js`, `gun-data.js` | Les mêmes modèles encodés en base64 : repli si un `.glb` ne se charge pas, et seule forme servie dans l'artefact Claude (qui ne sert pas les `.glb`). **Générés** par `tools/pack.mjs`. |
+| `models/*.glb` | Modèles chargés par le jeu : 4 tenues et les animations, allégés (**générés** par `tools/slim.mjs`), et les animaux âne, cheval, renard (**générés** par `tools/animals.mjs`). |
+| `hero-data.js`, `outfit-*.js`, `gun-data.js`, `animals-data.js` | Les mêmes modèles encodés en base64 : repli si un `.glb` ne se charge pas, et seule forme servie dans l'artefact Claude (qui ne sert pas les `.glb`). **Générés** par `tools/pack.mjs`. |
 | `assets/models/` | Modèles d'origine en pleine qualité : 4 tenues (`.glb`), animations (`anims.glb`), pistolet (`gun.obj`). |
 | `tex/`, `skins/` | Textures du décor et coloris des tenues (`.webp`), chargées telles quelles par le jeu. |
 | `tools/slim.mjs` | Allège les modèles d'origine en modèles de jeu (`models/`). |
+| `tools/animals.mjs` | Allège les animaux d'origine (`assets/models/donkey|horse|fox.glb`, pack « Ultimate Animated Animals » de Quaternius, CC0, convertis de FBX par FBX2glTF 0.9.7). |
 | `tools/pack.mjs` | Régénère les fichiers encodés depuis `models/` (et le pistolet depuis `assets/models/gun.obj`). |
 | `tools/test_chargement.py` | Test : ouvre le jeu, clique « Entrer », vérifie qu'une partie solo démarre. |
 | `tools/historique/` | Scripts qui ont servi à fabriquer les modèles (voir plus bas). |
@@ -39,13 +40,14 @@ npm ci          # installe three 0.170.0 et esbuild 0.28.2, versions figées dan
 npm run build   # = esbuild src/main.js --bundle --minify --format=iife --outfile=game.js
 ```
 
-Avec ces versions, le `game.js` reconstruit est identique octet pour octet au `game.js` publié (SHA-256 `7ab65eee7a873b7d70486198e1e5db5a7ad0c8d2647523141179ba9fa5fa1269` pour la version du 18 décembre 2026).
+Avec ces versions, le `game.js` reconstruit est identique octet pour octet au `game.js` publié (SHA-256 `f8f538767d4111d2c73cb834bfd263f50fea31a82c78cbe1f311b84cebe91fc4` pour la version du 18 décembre 2026).
 
 Si un modèle de `assets/models/` change, refaire les modèles de jeu puis les fichiers encodés :
 
 ```sh
 npm install --no-save @gltf-transform/core@4.5.1 @gltf-transform/extensions@4.5.1 @gltf-transform/functions@4.5.1 meshoptimizer@1.2.0 sharp@0.35.6
 node tools/slim.mjs   # assets/models/*.glb -> models/*.glb (maillages à 55 %, textures 512 px, meshopt)
+node tools/animals.mjs   # assets/models/{donkey,horse,fox}.glb -> models/ (animations utiles, meshopt)
 npm run pack          # models/*.glb -> hero-data.js, outfit-*.js ; assets/models/gun.obj -> gun-data.js
 ```
 

@@ -16,15 +16,22 @@ export const ACCESS = {
   lunettes: { label: 'Lunettes rétro', prix: 2, icon: '🥽' },
   couronne: { label: 'Couronne', prix: 3, icon: '👑' },
 };
+// outils : gagnés avec les étoiles, gardés pour toujours
+export const OUTILS = {
+  grappin: { label: 'Grappin', prix: 3, icon: '🪝', desc: 'Vise un mur ou un toit et hisse-toi jusqu’à lui' },
+};
 const KEY = 'qasr.bourse';
 export const wallet = (() => {
-  let w = { pts: 0, etoiles: 0, sac: {}, prochain: {}, acc: [], porte: null };
+  let w = { pts: 0, etoiles: 0, sac: {}, prochain: {}, acc: [], porte: null, outils: [] };
   try { Object.assign(w, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
+  if (!Array.isArray(w.outils)) w.outils = [];
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(w)); } catch (e) {} };
   return {
     get: () => w,
     buyBonus(id) { const b = BONUS[id]; if (!b || w.pts < b.prix) return false; w.pts -= b.prix; w.prochain[id] = (w.prochain[id] || 0) + 1; save(); return true; },
     buyAcc(id) { const a = ACCESS[id]; if (!a || w.acc.includes(id) || w.etoiles < a.prix) return false; w.etoiles -= a.prix; w.acc.push(id); w.porte = id; save(); return true; },
+    buyTool(id) { const o = OUTILS[id]; if (!o || w.outils.includes(id) || w.etoiles < o.prix) return false; w.etoiles -= o.prix; w.outils.push(id); save(); return true; },
+    has: id => (w.outils || []).includes(id),
     wear(id) { w.porte = w.acc.includes(id) && w.porte !== id ? id : null; save(); },
     // au début d'une partie : un exemplaire de chaque bonus acheté est consommé
     take() { const out = {}; for (const k in w.prochain) if (w.prochain[k] > 0) { out[k] = true; w.prochain[k]--; } save(); return out; },

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { hash2, fbm, clamp, smooth } from './util.js';
+import { FRESCO, panelUV } from './fresco.js';
 
 // ---------------------------------------------------------------
 // Ville infinie générée par morceaux (chunks), toujours identique
@@ -9,7 +10,7 @@ import { hash2, fbm, clamp, smooth } from './util.js';
 // Tout est fait de boîtes alignées : le rendu et les collisions
 // partagent les mêmes volumes.
 // ---------------------------------------------------------------
-export const C = 2.6;        // une cellule = 2,6 m (rues plus larges, la caméra respire)
+export const C = 3.0;        // une cellule = 3 m : des rues où l'on respire, où passent les ânes
 export const S = 3;          // un nœud de rues toutes les 3 cellules
 export const STORY = 3.0;    // hauteur d'un étage
 export const STEP = 1.5;     // hauteur d'une terrasse de colline
@@ -50,9 +51,9 @@ export function levelAt(i, j) {
   return clamp(Math.floor(n * smooth(4, 16, d)), 0, 4);
 }
 
-function linkV(I, J) { return h(I, J, 11) < 0.6; }   // segment vertical (I,J)->(I,J+1)
-function linkH(I, J) { return h(I, J, 23) < 0.6; }   // segment horizontal (I,J)->(I+1,J)
-function openBlock(I, J) { return h(I, J, 37) < 0.05; } // petite place / jardin
+function linkV(I, J) { return h(I, J, 11) < 0.68; }   // segment vertical (I,J)->(I,J+1)
+function linkH(I, J) { return h(I, J, 23) < 0.68; }   // segment horizontal (I,J)->(I+1,J)
+function openBlock(I, J) { return h(I, J, 37) < 0.08; } // petite place / jardin
 
 // type de cellule : rue, ou clé de la maison qui l'occupe
 export function cellKind(i, j) {
@@ -213,7 +214,7 @@ const mix = (a, b, t) => a.clone().lerp(b, t);
 // ---------------------------------------------------------------
 export function buildChunk(cx, cz, M) {
   const i0 = cx * CH, j0 = cz * CH;
-  const G = { plaster: new Geo(), stone: new Geo(), paving: new Geo(), earth: new Geo(), wood: new Geo(), dark: new Geo(), cloth: new Geo(), metal: new Geo() };
+  const G = { plaster: new Geo(), stone: new Geo(), paving: new Geo(), earth: new Geo(), wood: new Geo(), dark: new Geo(), cloth: new Geo(), metal: new Geo(), fresco: new Geo() };
   const solids = [];   // {x0,x1,y0,y1,z0,z1, seat?}
   const seats = [];    // rebords où s'asseoir
   const doors = [];    // portes à instancier
@@ -234,6 +235,12 @@ export function buildChunk(cx, cz, M) {
       if (nearGate) { const gc = j < -RC ? '#7ff0ff' : j > RC ? '#ffb347' : i > RC ? '#8dff7a' : '#ff7ad9'; props.push({ type: 'crystal', x: (x0 + x1) / 2, y: WALLH + 3.2 + 0.6, z: (z0 + z1) / 2, s: 0.7, color: gc }); }
       const top = tower ? WALLH + 3.2 : WALLH;
       const wc = col('#d6a878');
+      // face intérieure : une longue frise peinte, rongée par endroits
+      for (const [di, dj] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+        if (zoneOf(i + di, j + dj) !== 'city' || h(i, j, 67 + di * 2 + dj) > 0.78) continue;
+        const along = dj !== 0, a = along ? i : j;
+        paint(G.fresco, [di, 0, dj], along ? (dj > 0 ? z1 : z0) : (di > 0 ? x1 : x0), along ? x0 : z0, along ? x1 : z1, 2.15, 3.65, FRESCO.frieze[md(a, 4)], 0.86 + h(i, j, 69) * 0.14);
+      }
       G.stone.box(x0, -1, z0, x1, 1.6, z1, col('#d8b48c'), 0.45, 1, false);
       G.plaster.box(x0, 1.6, z0, x1, top, z1, wc, 0.35, 0, false);
       sol(x0, -3, z0, x1, top, z1);
@@ -335,12 +342,12 @@ export function buildChunk(cx, cz, M) {
         const il = houseInfo(hl), ir = houseInfo(hr);
         const top = Math.min(il.lv * STEP + il.stories * STORY, ir.lv * STEP + ir.stories * STORY);
         const rr = h(i, j, 77);
-        if (rr < 0.22 && top - y > 3.4) {
+        if (rr < 0.1 && top - y > 3.4) {
           const yy = top - 0.4;
           const c1 = M.clothColors[Math.floor(h(i, j, 78) * M.clothColors.length)];
           if (a) G.cloth.sheet([x0, yy, z0 + 0.2], [x1, yy, z0 + 0.2], [x1, yy, z1 - 0.2], [x0, yy, z1 - 0.2], 0.35, col(c1));
           else G.cloth.sheet([x0 + 0.2, yy, z0], [x0 + 0.2, yy, z1], [x1 - 0.2, yy, z1], [x1 - 0.2, yy, z0], 0.35, col(c1));
-        } else if (rr < 0.42 && top - y > 3.2) {
+        } else if (rr < 0.24 && top - y > 3.2) {
           const yy = Math.min(top - 0.6, y + 3.4);
           const p0 = a ? [x0, yy, z0 + 1] : [x0 + 1, yy, z0], p1 = a ? [x1, yy, z0 + 1] : [x0 + 1, yy, z1];
           G.dark.cyl(...p0, ...p1, 0.008, col('#4a3a2a'), 3);
@@ -353,7 +360,7 @@ export function buildChunk(cx, cz, M) {
           }
         }
         // passage couvert (une pièce qui enjambe la ruelle)
-        if (h(i, j, 85) < 0.1 && il.stories >= 2 && ir.stories >= 2 && il.lv === L && ir.lv === L) {
+        if (h(i, j, 85) < 0.05 && il.stories >= 2 && ir.stories >= 2 && il.lv === L && ir.lv === L) {
           const yb = y + 2.9, yt = y + STORY * 2;
           G.plaster.box(x0, yb, z0, x1, yt, z1, col(il.tint), 0.35, 0, false);
           G.wood.cyl(a ? x0 : x0 + 0.2, yb - 0.08, a ? z0 + 0.2 : z0, a ? x1 : x0 + 0.2, yb - 0.08, a ? z0 + 0.2 : z1, 0.08, col('#8a6440'));
@@ -376,7 +383,7 @@ export function buildChunk(cx, cz, M) {
 
   // --- repères massifs ---
   const inChunk = (x, z) => cellOf2(x) >= i0 && cellOf2(x) < i0 + CH && cellOf2(z) >= j0 && cellOf2(z) < j0 + CH;
-  if (inChunk(6.6, -6.6)) minaret(6.6, -6.6, 0, G, sol, props);
+  if (inChunk(TOWER.x, TOWER.z)) watchtower(TOWER.x, TOWER.z, 0, G, sol, props);
   for (const [x, z, r] of [[0, -170, 16], [175, 30, 13], [-150, 140, 18], [-60, -260, 22], [260, -120, 15]]) {
     if (!inChunk(x, z)) continue;
     const y = terrainH(x, z);
@@ -391,7 +398,7 @@ export function buildChunk(cx, cz, M) {
   // --- maillages ---
   const group = new THREE.Group();
   for (const k of Object.keys(G)) {
-    const m = G[k].mesh(M.mats[k], k !== 'dark');
+    const m = G[k].mesh(M.mats[k], k !== 'dark' && k !== 'fresco');
     if (m) group.add(m);
   }
   return { group, solids, seats, doors, props, specials, cx, cz };
@@ -745,6 +752,7 @@ function facade(R, side, x0, x1, z0, z1, base, top, info, G, sol, doors, special
       else { const xx = face + out[0] * dz0, xx2 = face + out[0] * dz1; g.box(Math.min(xx, xx2), y0, a0, Math.max(xx, xx2), y1, a1, c, 0.35, 0, false); }
     };
     const accent = col(info.accent);
+    const pnt = (a0, a1, y0, y1, idx, k = 1) => paint(G.fresco, out, face, u + a0, u + a1, y0, y1, idx, k);
     // porte au rez-de-chaussée si la rue est au même niveau
     const wantDoor = Math.abs(sl - base) < 0.05 && !R.door && (R.core || rr(1) < 0.3) && rr(2) < (R.hollowWalls ? 1 : 0.65);
     if (wantDoor) {
@@ -767,6 +775,7 @@ function facade(R, side, x0, x1, z0, z1, base, top, info, G, sol, doors, special
         if (along) { const z0_ = face - out[2] * 0.32, z1_ = face - out[2] * 1.4; G.wood.box(u - 0.66, base, Math.min(z0_, z1_), u - 0.6, base + 2.2, Math.max(z0_, z1_), dc, 0.35, 0, false); }
         else { const x0_ = face - out[0] * 0.32, x1_ = face - out[0] * 1.4; G.wood.box(Math.min(x0_, x1_), base, u - 0.66, Math.max(x0_, x1_), base + 2.2, u - 0.6, dc, 0.35, 0, false); }
       }
+      if (rr(83) < 0.3) pnt(-1.05, 1.05, base, base + 2.75, FRESCO.doorway, 0.85 + rr(84) * 0.15); // encadrement badigeonné, passé
       if (rr(9) < 0.18) {
         const yy = base + 2.0, a2 = u - 1.0;
         props.push({ type: 'crystal', x: along ? a2 : face + out[0] * 0.18, y: yy, z: along ? face + out[2] * 0.18 : a2, s: 0.22 });
@@ -786,10 +795,19 @@ function facade(R, side, x0, x1, z0, z1, base, top, info, G, sol, doors, special
         if (along) G.cloth.sheet([u - 0.9, yy + 0.25, face], [u + 0.9, yy + 0.25, face], [u + 0.9, yy - 0.15, face + out[2] * d], [u - 0.9, yy - 0.15, face + out[2] * d], 0.06, c1, 4, 2);
         else G.cloth.sheet([face, yy + 0.25, u - 0.9], [face, yy + 0.25, u + 0.9], [face + out[0] * d, yy - 0.15, u + 0.9], [face + out[0] * d, yy - 0.15, u - 0.9], 0.06, c1, 4, 2);
       }
-    } else if (!R.hollowWalls && base + 0.5 > sl - 0.05 && rr(7) < 0.35) {
+    }
+    // fresque au rez-de-chaussée (on la voit à hauteur d'homme) ; sinon un soubassement peint autrefois
+    const fresco = !wantDoor && !R.hollowWalls && sl <= base + 0.05 && sl > base - 1.6 && rr(80) < 0.3;
+    if (fresco) {
+      const w = C / 2 - 0.15;
+      pnt(-w, w, base + 0.7, base + 0.7 + w, FRESCO.scenes[Math.floor(rr(81) * FRESCO.scenes.length)], 0.8 + rr(82) * 0.2);
+    } else if (!wantDoor && !R.hollowWalls && sl <= base + 0.05 && sl > base - 1.6 && rr(85) < 0.16) pnt(-C / 2, C / 2, base, base + 1.05, FRESCO.wash, 0.8 + rr(86) * 0.2);
+    else if (!wantDoor && !R.hollowWalls && base + 0.5 > sl - 0.05 && rr(7) < 0.35) {
       // petite fenêtre basse
       place([-0.22, 0.22], base + 1.3, base + 1.85, -0.01, 0.006, G.dark, col('#120c08'));
     }
+    // fissures et plâtre tombé
+    if (!R.hollowWalls && rr(87) < 0.2 && top - base > 2.6) { const cu = (rr(88) - 0.5) * 0.9, cy = base + 1.2 + rr(89) * (top - base - 2.6); pnt(cu - 0.6, cu + 0.6, cy, cy + 0.9, FRESCO.crack, 0.9); }
     // étages : fenêtres, grilles, volets colorés, poutres
     for (let s = 1; s <= R.st; s++) {
       const fy = base + s * STORY;
@@ -797,7 +815,8 @@ function facade(R, side, x0, x1, z0, z1, base, top, info, G, sol, doors, special
       if (rr(10 + s) < 0.75) {
         const w = rr(20 + s) < 0.5 ? 0.38 : 0.55, hh = 0.75;
         const y0 = fy - STORY + 1.35 + (s > 1 ? 0 : 0);
-        if ((s > 1 || !wantDoor) && !R.hollowWalls) {
+        if ((s > 1 || (!wantDoor && !fresco)) && !R.hollowWalls) {
+          if (s > 1 && rr(90 + s) < 0.3) pnt(-0.55, 0.55, y0 + hh + 0.05, y0 + hh + 1.0, FRESCO.soot, 1); // suie des lampes et des fourneaux
           const fc = rr(30 + s) < 0.4 ? accent : col('#efe5d3');
           place([-w / 2 - 0.09, -w / 2], y0 - 0.09, y0 + hh + 0.09, -0.01, 0.06, G.plaster, fc);
           place([w / 2, w / 2 + 0.09], y0 - 0.09, y0 + hh + 0.09, -0.01, 0.06, G.plaster, fc);
@@ -840,6 +859,14 @@ function facade(R, side, x0, x1, z0, z1, base, top, info, G, sol, doors, special
   });
 }
 const rimTop = () => 0;
+// un panneau peint posé à fleur de mur (out : normale de la face, face : sa coordonnée, a0..a1 le long du mur)
+function paint(g, out, face, a0, a1, y0, y1, idx, k = 1) {
+  const along = out[0] === 0, sgn = along ? out[2] : -out[0];
+  const L = sgn > 0 ? a0 : a1, Rr = sgn > 0 ? a1 : a0, off = face + (along ? out[2] : out[0]) * (0.016 + (idx % 3) * 0.003);
+  const P = (a, y) => (along ? [a, y, off] : [off, y, a]);
+  const { u0, u1, v0, v1 } = panelUV(idx);
+  g.quad(P(L, y0), P(Rr, y0), P(Rr, y1), P(L, y1), out[0], 0, out[2], { r: k, g: k, b: k }, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+}
 
 
 // ---------------- désert ----------------
@@ -975,23 +1002,57 @@ export { isStreet };
 
 
 // ---------------- repères massifs ----------------
-function minaret(x, z, base, G, sol, props) {
-  const t = col('#e8cfa6'), c2 = col('#d9b484');
-  const H = 27;
-  const b = (w, y0, y1, c) => G.plaster.box(x - w, base + y0, z - w, x + w, base + y1, z + w, c, 0.35, 0, y0 === 0);
-  b(1.9, -1, 3, t); b(1.7, 3, 17, t);
-  for (const yy of [6, 10.5, 14.5]) G.dark.box(x - 0.25, base + yy, z + 1.69, x + 0.25, base + yy + 1.1, z + 1.72, col('#120c08'), 0.35, 0, false), G.dark.box(x + 1.69, base + yy, z - 0.25, x + 1.72, base + yy + 1.1, z + 0.25, col('#120c08'), 0.35, 0, false);
-  b(2.3, 17, 17.6, c2);
-  for (const [dx, dz, ax] of [[0, -2.15, true], [0, 2.15, true], [-2.15, 0, false], [2.15, 0, false]]) for (let q = -3; q <= 3; q++) G.plaster.tooth(x + (ax ? q * 0.62 : dx), base + 17.6, z + (ax ? dz : q * 0.62), 0.55, 0.55, 0.3, ax, c2);
-  b(1.25, 17.6, 23, t);
-  for (const yy of [19.2]) for (const [dx, dz] of [[0, 1.24], [0, -1.24], [1.24, 0], [-1.24, 0]]) G.dark.box(x + dx - (dz ? 0.3 : 0.02), base + yy, z + dz - (dx ? 0.3 : 0.02), x + dx + (dz ? 0.3 : 0.02), base + yy + 1.6, z + dz + (dx ? 0.3 : 0.02), col('#120c08'), 0.35, 0, false);
-  b(1.6, 23, 23.4, c2);
-  props.push({ type: 'dome', x, y: base + 23.4, z, r: 1.3, color: '#3a9a92' });
-  props.push({ type: 'crystal', x, y: base + 24.9, z, s: 0.55, color: '#7ff0ff' });
-  sol(x - 1.9, base - 2, z - 1.9, x + 1.9, base + 3, z + 1.9);
-  sol(x - 1.7, base + 3, z - 1.7, x + 1.7, base + 17, z + 1.7);
-  sol(x - 2.3, base + 17, z - 2.3, x + 2.3, base + 17.6, z + 2.3);
-  sol(x - 1.25, base + 17.6, z - 1.25, x + 1.25, base + 23.4, z + 1.25);
+// la tour de guet : trois paliers qu'on gravit à la force des bras (ou au grappin),
+// une vue sur toute la cité, et un cristal-phare qu'on voit de partout
+export const TOWER = { x: 6, z: -6, hw: 4.5 };
+export const inTower = (x, z) => Math.abs(x - TOWER.x) < TOWER.hw + 0.3 && Math.abs(z - TOWER.z) < TOWER.hw + 0.3;
+function watchtower(x, z, base, G, sol, props) {
+  const t1 = col('#d9b088'), t2 = col('#e2c29a'), corn = col('#c9a27a'), wood = col('#7d5a3a'), slit = col('#120c08');
+  const tiers = [[4.5, 0, 7.5], [3.2, 7.5, 14.5], [1.9, 14.5, 21.5]];
+  const face = (w, o) => (o[0] ? x + o[0] * w : z + o[2] * w);
+  const O = [[0, 0, 1], [0, 0, -1], [1, 0, 0], [-1, 0, 0]];
+  tiers.forEach(([w, y0, y1], n) => {
+    G.plaster.box(x - w, base + (n ? y0 : -1), z - w, x + w, base + y1, z + w, n % 2 ? t2 : t1, 0.35, 0, n === 0);
+    sol(x - w, base + y0 - (n ? 0 : 2), z - w, x + w, base + y1, z + w);
+    // corniche du palier
+    G.stone.box(x - w - 0.08, base + y1 - 0.22, z - w - 0.08, x + w + 0.08, base + y1, z + w + 0.08, corn, 0.45, 0, false);
+    for (const o of O) {
+      const f = face(w, o), along = o[0] === 0;
+      const at = (a, y0_, y1_, d0, d1, g, c) => along ? g.box(x + a[0], y0_, Math.min(f + o[2] * d0, f + o[2] * d1), x + a[1], y1_, Math.max(f + o[2] * d0, f + o[2] * d1), c, 0.35, 0, false)
+        : g.box(Math.min(f + o[0] * d0, f + o[0] * d1), y0_, z + a[0], Math.max(f + o[0] * d0, f + o[0] * d1), y1_, z + a[1], c, 0.35, 0, false);
+      // meurtrières
+      for (const yy of [y0 + 2.6, y0 + 5.2]) for (const a of w > 3 ? [-w * 0.5, w * 0.5] : [0]) at([a - 0.1, a + 0.1], base + yy, base + yy + 1.1, -0.01, 0.005, G.dark, slit);
+      // poutres d'échafaudage restées dans le mur (les boulins)
+      for (const yy of [y0 + 1.6, y0 + 4.4]) for (const a of [-w * 0.72, -w * 0.24, w * 0.24, w * 0.72]) {
+        if (along) G.wood.cyl(x + a, base + yy, f - o[2] * 0.1, x + a, base + yy - 0.03, f + o[2] * 0.42, 0.07, wood, 5);
+        else G.wood.cyl(f - o[0] * 0.1, base + yy, z + a, f + o[0] * 0.42, base + yy - 0.03, z + a, 0.07, wood, 5);
+      }
+    }
+  });
+  // socle de pierre et grande fresque de la cité sur trois faces
+  G.stone.box(x - 4.56, base - 0.2, z - 4.56, x + 4.56, base + 2.0, z + 4.56, col('#d8b48c'), 0.45, 1, false);
+  [[O[0], 4], [O[2], 2], [O[3], 0]].forEach(([o, idx]) => {
+    const along = o[0] === 0, f = face(4.56, o);
+    paint(G.fresco, o, f, (along ? x : z) - 3.4, (along ? x : z) + 3.4, base + 2.3, base + 5.7, idx, 0.92);
+  });
+  // sommet : rebord bas, merlons, abri de guet en bois, bannières et cristal-phare
+  const w = 1.9, top = base + 21.5;
+  for (const [ax, az, bx, bz] of [[x - w, z - w, x + w, z - w + 0.3], [x - w, z + w - 0.3, x + w, z + w], [x - w, z - w, x - w + 0.3, z + w], [x + w - 0.3, z - w, x + w, z + w]]) {
+    G.plaster.box(ax, top, az, bx, top + 0.4, bz, t2, 0.35, 0, false);
+    sol(ax, top, az, bx, top + 0.4, bz, { seat: true });
+  }
+  for (const [dx, dz, ax] of [[0, -w + 0.15, true], [0, w - 0.15, true], [-w + 0.15, 0, false], [w - 0.15, 0, false]]) for (let q = -2; q <= 2; q++) G.plaster.tooth(x + (ax ? q * 0.72 : dx), top + 0.4, z + (ax ? dz : q * 0.72), 0.5, 0.6, 0.3, ax, t2);
+  for (const [px, pz] of [[-1.35, -1.35], [1.35, -1.35], [-1.35, 1.35], [1.35, 1.35]]) G.wood.cyl(x + px, top, z + pz, x + px, top + 2.6, z + pz, 0.08, wood, 6);
+  G.wood.box(x - 1.7, top + 2.6, z - 1.7, x + 1.7, top + 2.82, z + 1.7, col('#8a6440'), 0.35, 0, false);
+  sol(x - 1.7, top + 2.6, z - 1.7, x + 1.7, top + 2.82, z + 1.7);
+  G.wood.cyl(x, top + 2.82, z, x, top + 6.2, z, 0.06, wood, 5);
+  G.cloth.sheet([x, top + 6.1, z], [x + 2.4, top + 5.8, z], [x + 2.4, top + 4.9, z + 0.05], [x, top + 5.2, z + 0.05], 0.12, col('#9b2f20'), 6, 2);
+  for (const [o, c] of [[O[0], '#27497a'], [O[2], '#9b2f20'], [O[1], '#c27a2c']]) {
+    const along = o[0] === 0, f = face(3.2, o) + (along ? o[2] : o[0]) * 0.04;
+    if (along) G.cloth.sheet([x - 0.7, base + 14.2, f], [x + 0.7, base + 14.2, f], [x + 0.7, base + 9.4, f + o[2] * 0.06], [x - 0.7, base + 9.4, f + o[2] * 0.06], 0.05, col(c), 2, 6);
+    else G.cloth.sheet([f, base + 14.2, z - 0.7], [f, base + 14.2, z + 0.7], [f + o[0] * 0.06, base + 9.4, z + 0.7], [f + o[0] * 0.06, base + 9.4, z - 0.7], 0.05, col(c), 2, 6);
+  }
+  props.push({ type: 'crystal', x, y: top + 3.6, z, s: 0.7, color: '#7ff0ff' });
 }
 
 function landmark(type, R, info, G, sol, props) {
@@ -1004,8 +1065,7 @@ function landmark(type, R, info, G, sol, props) {
     solidBox(x0, z0, x1, z1, -1, 7.5, t);
     for (const [a, b] of [[x0, z0], [x1 - 0.6, z0], [x0, z1 - 0.6], [x1 - 0.6, z1 - 0.6]]) solidBox(a, b, a + 0.6, b + 0.6, 7.5, 9.6, t);
     G.plaster.box(x0 + 0.3, base + 7.5, z0 + 0.3, x1 - 0.3, base + 8.4, z1 - 0.3, col('#d8c3a0'), 0.35, 0, false);
-    props.push({ type: 'dome', x: cx, y: base + 8.4, z: cz, r: 1.95, color: '#2f8f8a' });
-    props.push({ type: 'crystal', x: cx, y: base + 10.6, z: cz, s: 0.4, color: '#8dff7a' });
+    props.push({ type: 'dome', x: cx, y: base + 8.4, z: cz, r: 1.95, color: '#c98d62' }); // coupole de terre : l'ancien hammam
     for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) G.dark.box(cx + dx * 2.01 - (dz ? 0.35 : 0.01), base + 4.5, cz + dz * 2.01 - (dx ? 0.35 : 0.01), cx + dx * 2.01 + (dz ? 0.35 : 0.01), base + 6.3, cz + dz * 2.01 + (dx ? 0.35 : 0.01), col('#120c08'), 0.35, 0, false);
   } else if (type === 'windtower') {
     const t = col('#d9a46c');

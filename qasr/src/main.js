@@ -7,7 +7,10 @@ import { createGame } from './game.js';
 import { OUTFITS, COLORS, normSkin, skinModel, loadGun } from './hero.js';
 import { PIECES, ORDER, costText, canPay } from './build.js';
 import { cfRoom } from './netcf.js';
-import { wallet, BONUS, ACCESS, sendScore, getBoard, tabulaId } from './wallet.js';
+import { wallet, BONUS, ACCESS, OUTILS, sendScore, getBoard, tabulaId } from './wallet.js';
+import { Rope } from './rope.js';
+import { frescoAtlas } from './fresco.js';
+import { createFauna } from './fauna.js';
 import { setTension, setVolume } from './audio.js';
 import { initAudio, updateAudio, sfx } from './audio.js';
 import { clamp, lerp, smooth } from './util.js';
@@ -153,6 +156,7 @@ async function start(hotData) {
       dark: new THREE.MeshBasicMaterial({ vertexColors: true }),
       metal: new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.75, vertexColors: true }),
       cloth: new THREE.MeshStandardMaterial({ roughness: 1, vertexColors: true, side: THREE.DoubleSide }),
+      fresco: new THREE.MeshStandardMaterial({ map: frescoAtlas(), roughness: 0.95, vertexColors: true, transparent: true, alphaTest: 0.03, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, side: THREE.DoubleSide }),
     },
     clothColors: ['#9a2f22', '#1f3d5c', '#efe5d3', '#c8902e', '#b5532d', '#2f7f86', '#e8dcc2', '#3d5e3a'],
   };
@@ -166,6 +170,9 @@ async function start(hotData) {
   };
   const tweens = [];
   const world = buildWorld(scene, T, ctx, M);
+  // les animaux arrivent un peu après, sans retarder la partie
+  let fauna = null;
+  setTimeout(() => createFauna({ scene, world }).then(f => { fauna = f; }).catch(() => {}), 1500);
   player.setCarry(state.water);
   $('enter').disabled = false;
   $('enter').textContent = 'Entrer';
@@ -206,6 +213,7 @@ async function start(hotData) {
   function feel(kind, ang) {
     if (kind === 'shot') { shake = Math.max(shake, 0.18); vib(8); }
     else if (kind === 'hit') { freeze = Math.max(freeze, 0.035); shake = Math.max(shake, 0.32); vib(22); }
+    else if (kind === 'hook') { shake = Math.max(shake, 0.22); vib(14); }
     else if (kind === 'hurt') { freeze = Math.max(freeze, 0.06); shake = Math.max(shake, 0.7); vib([40, 30, 40]); sfx('hurt'); hurtFx(ang); }
   }
   function hurtFx(ang) {
@@ -244,9 +252,11 @@ async function start(hotData) {
     autoAim: () => reg.aim === 'forte',
     pickBonus: cb => pickBonus(cb),
     climbing: () => player.climb || 0,
+    ownsHook: () => wallet.has('grappin'),
+    hookAt: () => hook ? [...hook.at.toArray().map(v => Math.round(v * 100) / 100), hook.phase === 'fly' ? Math.round(hook.k * 100) / 100 : 1] : null,
     skin: () => skin,
     speed: () => speed,
-    reseed: sd => world.reseed(sd, pos.x, pos.z),
+    reseed: sd => { world.reseed(sd, pos.x, pos.z); fauna?.reset(); },
     takeBonuses: () => wallet.take(),
     onEnd: (win, pts) => { wallet.reward(pts, win); if (win && !game.net()) sendScore(); renderWallet(); },
     ident: () => { const id = tabulaId(); return id && id.pseudo ? { uid: id.uid, ps: id.pseudo, av: id.avatar } : null; },
@@ -296,6 +306,11 @@ async function start(hotData) {
         $('timer').hidden = !live;
       },
       alert: k => { if (k !== lastAlert) { lastAlert = k; $('alertFx').className = k || ''; } },
+      hook: on => {
+        if (!on && hook) endHook();
+        $('grapBtn').hidden = !on;
+        if (on && aides.hook === undefined) setTimeout(() => tip('hook', 'Grappin 🪝 : vise un mur ou un toit avec le viseur, puis touche 🪝. Touche encore pour lâcher.'), 2500);
+      },
       gadgets: g => {
         const k = Math.round(g.sonar * 20) + '|' + g.decoy;
         if (k === lastGad) return; lastGad = k;
@@ -418,6 +433,7 @@ async function start(hotData) {
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('jumpBtn').addEventListener(ev, () => (jumpHeld = false));
   addEventListener('keyup', e => { if (e.code === 'Space') jumpHeld = false; });
   function doRoll() {
+    if (hook) { endHook(); return; }
     if (wall) { endWall(); return; }
     if (rollT > 0 || rollCd > 0 || !grounded || player.sitting || ctx.busy || game.stunned()) return;
     rollT = 0.5; rollCd = 1.1; player.roll(); sfx('roll');
@@ -425,7 +441,8 @@ async function start(hotData) {
   hold($('rollBtn'), doRoll);
   hold($('sonarBtn'), () => game.useSonar());
   hold($('decoyBtn'), () => game.placeDecoy());
-  addEventListener('keydown', e => { if (e.code === 'KeyX' || e.code === 'ControlLeft') doRoll(); if (e.code === 'KeyR') game.useSonar(); if (e.code === 'KeyT') game.placeDecoy(); });
+  hold($('grapBtn'), () => fireHook());
+  addEventListener('keydown', e => { if (e.code === 'KeyX' || e.code === 'ControlLeft') doRoll(); if (e.code === 'KeyR') game.useSonar(); if (e.code === 'KeyT') game.placeDecoy(); if (e.code === 'KeyG') fireHook(); });
   hold($('runBtn'), () => { sprint = !sprint; $('runBtn').classList.toggle('on', sprint); });
   hold($('shootBtn'), () => shoot(true));
   hold($('buildBtn'), () => { const on = game.toggleBuild(); toast(on ? 'Construction : vise un endroit et touche « Poser ».' : 'Construction rangée.'); });
@@ -588,10 +605,11 @@ async function start(hotData) {
     let done = false, left = 25;
     const ids = Object.keys(BONUS), rand = () => ids[(Math.random() * ids.length) | 0];
     const tick = setInterval(() => { left--; const el = $('pickCd'); if (el) el.textContent = `Sans choix, tirage au sort dans ${left} s.`; if (left <= 0) pick(rand(), true); }, 1000);
-    const pick = (id, auto) => { if (done) return; done = true; clearInterval(tick); picking = null; onPanelClose = null; $('panel').hidden = true; $('panel').classList.remove('modal'); if (auto) toast('Bonus tiré au sort : ' + BONUS[id].label); cb(id); };
+    const pick = (id, auto) => { if (done) return; done = true; clearInterval(tick); picking = null; onPanelClose = null; $('panel').hidden = true; $('panel').classList.remove('modal'); if (auto) toast('Bonus tiré au sort : ' + (BONUS[id] || OUTILS[id]).label); cb(id); };
     picking = { cancel() { if (done) return; done = true; clearInterval(tick); picking = null; } };
     let h = '<p style="margin:0 0 6px;opacity:.85">Un bonus gratuit pour cette manche. Ton rival en choisit un aussi. Tes bonus achetés restent pour le solo.</p>';
-    for (const [id, b] of Object.entries(BONUS)) h += `<div class="item"><i>${b.icon}</i><div>${b.label}<small>${b.desc}</small></div><button data-pick="${id}">Choisir</button></div>`;
+    const opts = { ...BONUS, ...(wallet.has('grappin') ? { grappin: OUTILS.grappin } : {}) };
+    for (const [id, b] of Object.entries(opts)) h += `<div class="item"><i>${b.icon}</i><div>${b.label}<small>${b.desc}</small></div><button data-pick="${id}">Choisir</button></div>`;
     h += `<p id="pickCd" style="margin:8px 0 0;font-size:12.5px;opacity:.75">Sans choix, tirage au sort dans ${left} s.</p>`;
     panel('Ton bonus', h, () => pick(rand(), true));
     $('panel').classList.add('modal'); // un appui à côté ne ferme pas ce choix
@@ -601,6 +619,11 @@ async function start(hotData) {
     const w = wallet.get();
     let h = `<p style="margin:0 0 6px;opacity:.85">${w.pts} points · ${w.etoiles} ★ — une victoire = 1 ★</p><div class="sect">Bonus pour ta prochaine partie</div>`;
     for (const [id, b] of Object.entries(BONUS)) h += `<div class="item"><i>${b.icon}</i><div>${b.label}${w.prochain[id] ? ` <b style="color:#ffe14a">×${w.prochain[id]}</b>` : ''}<small>${b.desc}</small></div><button data-b="${id}" ${w.pts < b.prix ? 'disabled' : ''}>${b.prix} pts</button></div>`;
+    h += '<div class="sect">Outils gagnés avec les étoiles (pour toujours)</div>';
+    for (const [id, o] of Object.entries(OUTILS)) {
+      const own = wallet.has(id);
+      h += `<div class="item"><i>${o.icon}</i><div>${o.label}<small>${o.desc}${own ? ' — à toi' : ''}</small></div><button data-o="${id}" ${own || w.etoiles < o.prix ? 'disabled' : ''}>${own ? 'Acquis' : o.prix + ' ★'}</button></div>`;
+    }
     h += '<div class="sect">Accessoires (pour toujours)</div>';
     for (const [id, a] of Object.entries(ACCESS)) {
       const own = w.acc.includes(id), on = w.porte === id;
@@ -608,6 +631,11 @@ async function start(hotData) {
     }
     panel('Bazar', h);
     $('pBody').querySelectorAll('button[data-b]').forEach(bt => bt.addEventListener('click', () => { if (wallet.buyBonus(bt.dataset.b)) { sfx('pick'); renderWallet(); openShop(); } }));
+    $('pBody').querySelectorAll('button[data-o]').forEach(bt => bt.addEventListener('click', () => {
+      if (!wallet.buyTool(bt.dataset.o)) return;
+      sfx('chime'); renderWallet(); openShop();
+      toast('Grappin acquis ! Il t’attend dans tes parties en solo, et parmi les bonus de duel.');
+    }));
     $('pBody').querySelectorAll('button[data-a]').forEach(bt => bt.addEventListener('click', () => {
       const id = bt.dataset.a;
       if (wallet.get().acc.includes(id)) wallet.wear(id); else if (!wallet.buyAcc(id)) return;
@@ -632,6 +660,8 @@ async function start(hotData) {
     ['🚩', 'Cache ton drapeau', 'Au début de la manche, plante-le où tu veux : rue, toit, maison, désert. Il s’illumine de temps en temps, alors choisis bien.'],
     ['🔎', 'Trouve celui du rival', 'Guette ses lueurs, écoute ses pas, lance le sonar 📡. À mi-partie, un cercle rouge entoure son drapeau et se resserre.'],
     ['✋', 'Vole-le, rapporte-le', 'Touche-le pour le prendre, puis ramène-le jusqu’à ton drapeau. Pendant ce temps, tout le monde te voit : file !'],
+    ['🧗', 'Grimpe partout', 'Saute contre un mur en poussant le joystick : tu t’y accroches. La jauge verte, c’est ton endurance ; elle revient quand tu as les pieds au sol. La grande tour de guet se gravit palier par palier.'],
+    ['🪝', 'Le grappin', 'Gagne-le au Bazar avec 3 ★. Vise un mur ou un toit, touche 🪝 : la corde te hisse. En duel, il fait partie des bonus au choix.'],
     ['🔫', 'Défends-toi', 'Trois touches et tu repars de chez toi en lâchant le drapeau. Bâtis des murs 🧱, pose un leurre 🚩, roule pour esquiver, cache-toi derrière un rideau.'],
   ];
   function openHow(back) {
@@ -783,6 +813,11 @@ async function start(hotData) {
   // déplacement horizontal avec collisions (cercle contre boîtes)
   const RAD = 0.3;
   function pushOut() {
+    // les ânes et les chevaux ne se traversent pas
+    if (fauna) for (const o of fauna.obstacles()) {
+      const dx = pos.x - o.x, dz = pos.z - o.z, d = Math.hypot(dx, dz), m = o.r + RAD;
+      if (d < m && d > 1e-4) { pos.x = o.x + dx / d * m; pos.z = o.z + dz / d * m; }
+    }
     for (let it = 0; it < 2; it++) {
       for (const s of world.solidsNear(pos.x, pos.z, 1)) {
         // marches d'escalier : plus étroites que le corps, on les franchit (le sol suit marche par marche)
@@ -855,6 +890,77 @@ async function start(hotData) {
     if (pos.y < g) pos.y = g;
     if (stamina <= 0) { stamina = 0; exhausted = true; endWall(); toast('Plus d’endurance : tu lâches prise !'); }
   }
+  // ---------- grappin : on vise un mur ou un toit, le crochet s'y plante, la corde nous hisse ----------
+  let hook = null, hookCd = 0, lastHookCd = -1;
+  const rope = new Rope(scene);
+  const HOOK_CD = 5, HOOK_MAX = 28;
+  function bodyBlocked(x, y, z) {
+    for (const s of world.solidsNear(x, z, 0.9)) {
+      if (s.y1 <= y + 0.12 || s.y0 >= y + 1.7) continue;
+      const qx = clamp(x, s.x0, s.x1), qz = clamp(z, s.z0, s.z1);
+      if ((x - qx) ** 2 + (z - qz) ** 2 < 0.26 * 0.26) return true;
+    }
+    return false;
+  }
+  function fireHook() {
+    if (!game.hookOn()) return;
+    if (hook) return endHook();
+    if (hookCd > 0) { toast('Le grappin se réenroule…', 1.4); return; }
+    if (climb || player.sitting || ctx.busy || game.stunned()) return;
+    const aimRay = new THREE.Raycaster(); aimRay.setFromCamera(new THREE.Vector2(0, aimY()), camera);
+    const dir = aimRay.ray.direction.clone();
+    const d = rayHit(camera.position, dir, 45);
+    const at = camera.position.clone().addScaledVector(dir, d);
+    const far = at.distanceTo(new THREE.Vector3(pos.x, pos.y + 1.4, pos.z));
+    let s = null;
+    if (d < 45) for (const k of [0.2, 0.4, 0.7]) { const p = at.clone().addScaledVector(dir, k); s = world.solidHit(p.x, p.y, p.z); if (s) break; }
+    if (s && s !== true && at.y >= s.y1 + 0.05 && s.y1 < pos.y + 0.9) s = null; // le sol ou une marche : rien à gagner
+    if (!s || s === true || far > HOOK_MAX) { toast(far > HOOK_MAX && s ? 'Trop loin : le grappin porte à 28 m.' : 'Rien où accrocher : vise un mur ou un toit.', 2); sfx('roll', 0.5); return; }
+    let T, top = at.y >= s.y1 + 0.05, nx = 0, nz = 0;
+    if (top) T = new THREE.Vector3(clamp(at.x, s.x0 + 0.3, s.x1 - 0.3), s.y1, clamp(at.z, s.z0 + 0.3, s.z1 - 0.3));
+    else {
+      const f = [[Math.abs(at.x - s.x0), -1, 0], [Math.abs(at.x - s.x1), 1, 0], [Math.abs(at.z - s.z0), 0, -1], [Math.abs(at.z - s.z1), 0, 1]].sort((a, b) => a[0] - b[0])[0];
+      nx = f[1]; nz = f[2];
+      T = new THREE.Vector3(nx ? (nx > 0 ? s.x1 : s.x0) + nx * 0.34 : clamp(at.x, s.x0 + 0.25, s.x1 - 0.25), 0, nz ? (nz > 0 ? s.z1 : s.z0) + nz * 0.34 : clamp(at.z, s.z0 + 0.25, s.z1 - 0.25));
+      T.y = Math.max(world.groundAt(T.x, T.z, at.y - 1, 0), at.y - 1.45);
+    }
+    if (wall) endWall();
+    hook = { at, T, s, top, nx, nz, t: 0, k: 0, fly: Math.max(0.12, far / 55), phase: 'fly', v: 0 };
+    hookCd = HOOK_CD; speed = 0;
+    heading_ = Math.atan2(at.x - pos.x, at.z - pos.z);
+    player.gesture(0.6); sfx('roll', 1.3); aides.hook = 1; try { localStorage.setItem('qasr.aides', JSON.stringify(aides)); } catch (e) {}
+    if (game.net()) game.netDirty?.();
+  }
+  function endHook() { if (!hook) return; const pulling = hook.phase === 'pull'; hook = null; rope.hide(); if (pulling) { grounded = false; vy = 0; } if (game.net()) game.netDirty?.(); }
+  function arriveHook() {
+    const h = hook; hook = null; rope.hide(); vy = 0;
+    if (game.net()) game.netDirty?.();
+    if (h.top) { pos.copy(h.T); grounded = true; airTime = 0; player.land(false); sfx('step', 1.4); return; }
+    const fx = -h.nx, fz = -h.nz;
+    if ((h.s.y1 - pos.y < 2.1 || h.s.y1 - h.at.y < 1.3) && world.groundAt(pos.x + fx * 0.75, pos.z + fz * 0.75, h.s.y1 + 1.7, 0) <= h.s.y1 + 0.05) return mantle(h.s.y1, fx, fz);
+    stamina = Math.max(stamina, 0.45); exhausted = false;
+    if (!startWall({ s: h.s, nx: h.nx, nz: h.nz })) grounded = false;
+  }
+  function updateHook(dt) {
+    if (game.stunned()) return endHook();
+    hook.t += dt;
+    if (hook.phase === 'fly') {
+      hook.k = Math.min(1, hook.t / hook.fly);
+      if (hook.k >= 1) { hook.phase = 'pull'; hook.t0 = hook.t; hook.v = 7; grounded = false; sfx('wood', 0.9); feel('hook'); if (game.net()) game.netDirty?.(); }
+      return;
+    }
+    hook.v = Math.min(18, hook.v + dt * 32);
+    const T = hook.T, dx = T.x - pos.x, dy = T.y - pos.y, dz = T.z - pos.z, d = Math.hypot(dx, dy, dz);
+    if (Math.hypot(dx, dz) > 0.3) heading_ = Math.atan2(dx, dz);
+    if (d < 0.2) return arriveHook();
+    if (hook.t - hook.t0 > 4) return endHook();
+    const st = Math.min(d, hook.v * dt), nx = pos.x + dx / d * st, ny = pos.y + dy / d * st, nz = pos.z + dz / d * st;
+    if (!bodyBlocked(nx, ny, nz)) pos.set(nx, ny, nz);
+    else if (!bodyBlocked(pos.x, pos.y + st, pos.z)) pos.y += st;   // la corde tire vers le haut, le long du mur
+    else if (d < 1.2) arriveHook();
+    else endHook();
+  }
+
   function tryGrab() {
     const fx = Math.sin(heading_), fz = Math.cos(heading_);
     for (const reach of [0.55, 0.8, 1.05]) {
@@ -899,7 +1005,8 @@ async function start(hotData) {
     const kb = keys.size > 0 && stickId === null;
     let targetSpeed = 0, vx = 0, vz = 0;
     if (mag > 0.1 && !ctx.busy && !game.stunned()) {
-      if (player.sitting) { player.sitting = false; seatT = null; }
+      if (hook) { const pulling = hook.phase === 'pull'; endHook(); if (pulling) vy = 4.5; }
+      else if (player.sitting) { player.sitting = false; seatT = null; }
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       vx = fx * my + rx * mx; vz = fz * my + rz * mx;
       const l = Math.hypot(vx, vz); vx /= l; vz /= l;
@@ -916,13 +1023,14 @@ async function start(hotData) {
     }
     speed = lerp(speed, targetSpeed, 1 - Math.exp(-dt * (grounded ? 9 : 2)));
     if (TEST && window.__qasr && window.__qasr.forceSpeed !== undefined) speed = window.__qasr.forceSpeed;
-    if (wall) { if (game.stunned()) endWall(); else updateWall(dt, mx, my); }
+    if (hook) updateHook(dt);
+    else if (wall) { if (game.stunned()) endWall(); else updateWall(dt, mx, my); }
     else if (climb) {} else if (mag > 0.1 && !ctx.busy && !game.stunned()) { pos.x += vx * speed * dt; pos.z += vz * speed * dt; }
     else if (!grounded) { pos.x += Math.sin(heading_) * speed * dt; pos.z += Math.cos(heading_) * speed * dt; }
 
     // assis : on glisse vers le siège
     if (player.sitting && seatT) { pos.x = lerp(pos.x, seatT.x, 1 - Math.exp(-dt * 10)); pos.z = lerp(pos.z, seatT.z, 1 - Math.exp(-dt * 10)); }
-    else if (!climb && !wall) pushOut();
+    else if (!climb && !wall && !hook) pushOut();
 
     // saut et gravité
     if (jumpQueued) {
@@ -933,7 +1041,7 @@ async function start(hotData) {
       else if (!grounded && !climb && !grabUsed) { grabUsed = true; tryGrab(); }
     }
     // en l'air en poussant vers un mur : on s'y accroche (sauter sur un mur = s'agripper)
-    if (!wall && !climb && !grounded && airTime > 0.12 && vy < 3 && mag > 0.5 && !game.stunned()) {
+    if (!wall && !climb && !hook && !grounded && airTime > 0.12 && vy < 3 && mag > 0.5 && !game.stunned()) {
       const hx = Math.sin(heading_), hz = Math.cos(heading_);
       if (vx * hx + vz * hz > 0.6) { const w = wallAt(hx, hz, pos.y + 1.1, 0.5); if (w && w.s.y1 - pos.y > 1.6) startWall(w); }
     }
@@ -953,19 +1061,19 @@ async function start(hotData) {
     rollCd = Math.max(0, rollCd - dt);
     if (rollT > 0) { rollT -= dt; const k = 7 * Math.min(1, rollT / 0.25 + 0.3); pos.x += Math.sin(heading_) * k * dt; pos.z += Math.cos(heading_) * k * dt; pushOut(); }
     // vol plané : saut maintenu en l'air, le drap du héros freine la chute
-    const glide = !grounded && !climb && !wall && jumpHeld && vy < 0 && airTime > 0.25 && !game.stunned();
+    const glide = !grounded && !climb && !wall && !hook && jumpHeld && vy < 0 && airTime > 0.25 && !game.stunned();
     if (glide) { vy = Math.max(vy, -2.3); if (mag <= 0.1) { pos.x += Math.sin(heading_) * 3.5 * dt; pos.z += Math.cos(heading_) * 3.5 * dt; } }
     if (glide !== gliding) { gliding = glide; glider.visible = glide; if (glide) sfx('roll', 0.6); }
     if (!grounded && !climb && airTime > 0.75 && !gliding && aides.grab) tip('plane', 'Maintiens Saut en l’air pour planer avec ton drap.');
     if (gliding) { glider.position.copy(pos).add(new THREE.Vector3(0, 2.25, 0)); glider.rotation.y = heading_; glider.children[0].rotation.z = Math.sin(t * 8) * 0.04; }
     // coincé dans un volume (chute à travers un toit, bord de chunk…) : on remonte sur le dessus
-    if (!climb && !wall && world.blockedAt(pos.x, pos.z, pos.y)) {
+    if (!climb && !wall && !hook && world.blockedAt(pos.x, pos.z, pos.y)) {
       stuckT += dt;
       if (stuckT > 0.35) { const e = world.escape(pos.x, pos.z, pos.y); if (e) { pos.set(e.x, e.y, e.z); vy = 0; camTargetY = e.y; } stuckT = 0; }
     } else stuckT = 0;
     const ground = world.groundAt(pos.x, pos.z, pos.y, grounded ? 0.45 : 0.05);
-    if (!climb && !wall) { vy -= 19 * dt; pos.y += vy * dt; }
-    if (climb || wall) { /* hisse ou escalade en cours */ }
+    if (!climb && !wall && !hook) { vy -= 19 * dt; pos.y += vy * dt; }
+    if (climb || wall || hook) { /* hisse, escalade ou grappin en cours */ }
     else if (pos.y <= ground) {
       if (!grounded) { player.land(airTime > 0.55); if (airTime > 0.3) sfx('step', 1.8); }
       pos.y = ground; vy = 0; grounded = true; airTime = 0;
@@ -973,12 +1081,17 @@ async function start(hotData) {
       pos.y = ground; vy = 0;
     } else { grounded = false; airTime += dt; }
     if (pos.y < -20) { pos.set(0, 0, 5.5); vy = 0; }
-    player.air = !grounded && airTime > 0.12 && !climb && !wall;
+    player.air = (!grounded && airTime > 0.12 && !climb && !wall) || hook?.phase === 'pull';
+    hookCd = Math.max(0, hookCd - dt);
+    const hc = Math.round(hookCd / HOOK_CD * 20) / 20;
+    if (hc !== lastHookCd) { lastHookCd = hc; $('grapBtn').style.setProperty('--cd', hc); $('grapBtn').classList.toggle('cd', hc > 0); $('grapBtn').classList.toggle('on', !!hook); }
     renderStamina();
 
     player.root.position.copy(pos);
     player.root.rotation.y = heading_;
     player.update(dt, player.sitting ? 0 : speed, t);
+    fauna?.update(dt, t, pos);
+    if (hook && player.B.hand_r) rope.show(player.B.hand_r.getWorldPosition(new THREE.Vector3()), hook.at, hook.phase === 'fly' ? hook.k : 1);
     world.streamAround(pos.x, pos.z);
 
     for (let i = tweens.length - 1; i >= 0; i--) {
@@ -1120,6 +1233,7 @@ async function start(hotData) {
         }
         return out;
       },
+      fauna: () => fauna, rope: () => rope, fireHook: () => fireHook(), hookState: () => hook ? { phase: hook.phase, top: hook.top, k: hook.k, at: hook.at.toArray().map(v => +v.toFixed(1)) } : null, hookOn: () => game.hookOn(), hookCd: () => hookCd,
       climbState: () => ({ wall: !!wall, stamina: +stamina.toFixed(2), exhausted, climb: !!climb }),
       step(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) update(dt); renderer.render(scene, camera); },
       info() { return { bot: game.B.pos.toArray().map(v => +v.toFixed(1)), bstate: game.B.state, phase: game.S.phase, status: $('status').textContent, info: renderer.info.render, label: actLabel.textContent, hidden: actBox.hidden, pos: pos.toArray().map(v => +v.toFixed(2)), grounded, chunks: world.chunks.size, stun: game.S.meStun, flags: Object.fromEntries(Object.entries(game.S.flags).map(([k, f]) => [k, { v: f.v, c: f.carrier, at: f.at && f.at.toArray().map(v => +v.toFixed(1)), b: !!f.base }])), toast: $('toast').textContent, end: !$('endScreen').hidden && $('endTitle').textContent }; },

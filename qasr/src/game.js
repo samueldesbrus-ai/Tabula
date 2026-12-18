@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { clamp, lerp, smooth, rng } from './util.js';
-import { cellKind, levelAt, stairDirOf, terrainH, zoneOf, C, STEP, RC } from './city.js';
+import { cellKind, levelAt, stairDirOf, terrainH, zoneOf, inTower, C, STEP, RC } from './city.js';
 import { Hero, OUTFITS, COLORS, normSkin } from './hero.js';
+import { Rope } from './rope.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createBuilder, aimSpec, worldBoxes, PIECES, ORDER, BW, RES, costText, canPay } from './build.js';
@@ -122,7 +123,7 @@ export function createGame(E) {
   function node(i, j) {
     const k = cellKind(i, j);
     if (k.out) { const x = i * C, z = j * C, h = terrainH(x, z); return world.blockedAt(x, z, h) ? null : { h, out: true }; }
-    if (k.street) return { h: levelAt(i, j) * STEP, L: levelAt(i, j), st: stairDirOf(i, j) };
+    if (k.street) { if (inTower(i * C, j * C)) return null; return { h: levelAt(i, j) * STEP, L: levelAt(i, j), st: stairDirOf(i, j) }; }
     return null;
   }
   const nodeCache = new Map();
@@ -303,9 +304,12 @@ export function createGame(E) {
     sfx('chime');
     E.tension?.(false);
   }
-  const BONUS_NAMES = { bouclier: 'bouclier', sandales: 'sandales du vent', sonar: 'sonar rapide', sac: 'sac de matériaux' };
+  const BONUS_NAMES = { bouclier: 'bouclier', sandales: 'sandales du vent', sonar: 'sonar rapide', sac: 'sac de matériaux', grappin: 'grappin' };
   function setBonuses(b, quiet) {
     S.shield = b.bouclier ? 1 : 0; S.speedMul = b.sandales ? 1.12 : 1; S.sonarMax = b.sonar ? 15 : 30;
+    // grappin : en solo, si on l'a gagné au bazar ; en duel, s'il est le bonus choisi pour la manche
+    S.hook = NET ? !!b.grappin : !S.guide && !!E.ownsHook?.();
+    ui.hook?.(S.hook);
     if (b.sac) { S.res.brique += 6; S.res.bois += 6; }
     const used = Object.keys(b).filter(k => b[k]).map(k => BONUS_NAMES[k]);
     if (used.length && !quiet) setTimeout(() => toast('Bonus de la partie : ' + used.join(', ')), 1500);
@@ -390,7 +394,8 @@ export function createGame(E) {
   }
 
   // ---------- boucle ----------
-  const tmp = new THREE.Vector3();
+  const tmp = new THREE.Vector3(), oppHookAt = new THREE.Vector3();
+  let oppRope = null;
   function update(dt, t) {
     if (!S.started) { bot.update(dt, 0, t); return; }
     S.t += dt;
@@ -543,8 +548,13 @@ export function createGame(E) {
         B.wait -= dt; if (B.wait <= 0 || B.see > 0) B.state = 'hunt';
       } else if (B.state === 'grab') {
         if (me.carrier || !me.at) B.state = 'hunt';
-        else if (B.pos.distanceTo(me.at) < 1.5) { me.carrier = 'bot'; B.state = 'carry'; toast('Le rival a volé ton drapeau !'); sfx('alarm'); if (en.at) goTo(en.at.clone()); }
-        else if (B.repath <= 0) goTo(me.at.clone());
+        else if (B.pos.distanceTo(me.at) < 1.5) { B.scale = null; me.carrier = 'bot'; B.state = 'carry'; toast('Le rival a volé ton drapeau !'); sfx('alarm'); if (en.at) goTo(en.at.clone()); }
+        else {
+          // drapeau sur un toit ou un rempart : le rival grimpe lui aussi
+          const hd = Math.hypot(me.at.x - B.pos.x, me.at.z - B.pos.z), up = me.at.y - B.pos.y;
+          if (!B.scale && up > 0.8 && hd < 9 && (B.idle > 0.4 || !B.path || B.pi >= B.path.length)) B.scale = { to: me.at.clone() };
+          else if (!B.scale && B.repath <= 0) goTo(me.at.clone());
+        }
       } else if (B.state === 'decoy') {
         if (!myDecoy) B.state = 'hunt';
         else if (B.pos.distanceTo(myDecoy.at) < 1.5) { trapSprung(); B.stun = STUN * 0.8; bot.gesture(STUN * 0.8, 'fix'); B.state = 'hunt'; }
@@ -596,7 +606,13 @@ export function createGame(E) {
       B.heading += df * (1 - Math.exp(-dt * 8));
     }
     B.speed = lerp(B.speed, want, 1 - Math.exp(-dt * 6));
-    actorMove(B, vx * B.speed, vz * B.speed, dt);
+    if (B.scale && (B.state !== 'grab' || B.stun > 0)) { B.scale = null; bot.climb = 0; }
+    if (B.scale) {
+      // escalade du rival : tout droit vers le drapeau, mur ou pas
+      tmp.subVectors(B.scale.to, B.pos); const d = tmp.length(), up = tmp.y;
+      if (d < 1.2) { B.scale = null; bot.climb = 0; }
+      else { tmp.multiplyScalar(Math.min(d, (up > 0.3 ? 1.9 : 3) * LV.speed * dt) / d); B.pos.add(tmp); B.vy = 0; bot.climb = up > 0.3 ? 2 : 0; B.heading = Math.atan2(B.scale.to.x - B.pos.x, B.scale.to.z - B.pos.z); }
+    } else actorMove(B, vx * B.speed, vz * B.speed, dt);
     bot.root.position.copy(B.pos);
     bot.root.rotation.y = B.heading;
     bot.air = !B.grounded;
@@ -883,7 +899,7 @@ export function createGame(E) {
       r: NET.role, g: NET.g, sk: normSkin(E.skin?.()), ph: S.phase,
       p: pos.toArray().map(r2), h: r3(player.root.rotation.y), s: r2(E.speed?.() || 0), a: player.air ? 1 : 0, st: S.meStun > 0 || S.inv > 0 ? 1 : 0, lv: S.lives, ko: S.ko,
       sh: NET.shots, f, win: NET.win, sd: NET.seed, sn: NET.sonar || 0, tp: NET.trapped || 0,
-      ac: E.acc?.() || null, bn: NET.bonus || null, lost: NET.lost || null, cl: E.climbing?.() || 0,
+      ac: E.acc?.() || null, bn: NET.bonus || null, lost: NET.lost || null, cl: E.climbing?.() || 0, gk: E.hookAt?.() || null,
       ...(E.ident?.() || {}),
       dc: myDecoy ? [...myDecoy.at.toArray().map(r2), myDecoy.id] : null,
       bd: myPieces().map(p => [+p.id.slice(1), p.sp.t, p.sp.x, p.sp.y, p.sp.z, p.sp.r, p.hp]),
@@ -964,11 +980,15 @@ export function createGame(E) {
       const h = +q.h || 0, df = Math.atan2(Math.sin(h - B.heading), Math.cos(h - B.heading));
       B.heading += df * (1 - Math.exp(-dt * 14));
       B.speed = +q.s || 0; B.grounded = !q.a; bot.climb = q.cl | 0;
+      NET.oppHook = Array.isArray(q.gk) && q.gk.length === 4 && q.gk.every(Number.isFinite) ? q.gk : null;
     }
     bot.root.position.copy(B.pos);
     bot.root.rotation.y = B.heading;
     bot.air = !B.grounded;
     bot.update(dt, B.stun > 0 ? 0 : B.speed, t);
+    // le grappin du rival : sa corde se voit
+    if (NET.oppHook && bot.B.hand_r) { oppRope ??= new Rope(scene); oppRope.show(bot.B.hand_r.getWorldPosition(tmp), oppHookAt.fromArray(NET.oppHook), clamp(NET.oppHook[3], 0, 1)); }
+    else oppRope?.hide();
     if (NET.sendT <= 0 || NET.dirty) { NET.sendT = 1 / 15; NET.dirty = false; sendPresence(); }
   }
   function startNet(net) {
@@ -1010,6 +1030,7 @@ export function createGame(E) {
       resetRound(NET.g + 1);
     },
     net: () => NET,
+    netDirty: () => { if (NET) NET.dirty = true; },
     // page en arrière-plan : la boucle d'animation est arrêtée, mais on continue de détecter l'adversaire et de s'annoncer
     netTick() { if (NET && S.started) { NET.dirty = true; updateNet(0, performance.now() / 1000); } },
     useSonar, placeDecoy, autoTarget,
@@ -1021,6 +1042,7 @@ export function createGame(E) {
     pieces: () => [...builder.pieces.values()].map(p => ({ ...p.sp, hp: p.hp, mine: p.mine })),
     stunned: () => S.meStun > 0,
     guide: () => S.guide,
+    hookOn: () => !!S.hook,
     lives: () => S.lives,
     testHit: () => stun('me'),
     setTime: v => { S.time = v; },

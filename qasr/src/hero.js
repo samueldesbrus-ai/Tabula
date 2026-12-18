@@ -35,6 +35,7 @@ export async function loadModel(key) {
   } catch (e) {
     if (key === 'anims') { await loadScript('hero-data.js', '__HERO_GLB'); return b64(window.__HERO_ANIMS); }
     if (key === 'Male_Ranger') { await loadScript('hero-data.js', '__HERO_GLB'); return b64(window.__HERO_GLB); }
+    if (key === 'donkey' || key === 'horse' || key === 'fox') { await loadScript('animals-data.js', '__ANIMAL_fox'); return b64(window['__ANIMAL_' + key]); }
     await loadScript('outfit-' + key + '.js', '__OUTFIT_' + key); return b64(window['__OUTFIT_' + key]);
   }
 }
