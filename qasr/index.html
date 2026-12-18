@@ -130,7 +130,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 </style>
 <div id="timer" hidden>8:00</div>
 <div id="lives">❤️❤️❤️</div>
-<div id="gadgets"><button id="sonarBtn" aria-label="Sonar"><span>📡</span><small>Sonar</small></button><button id="decoyBtn" aria-label="Leurre"><span>🚩</span><small>Leurre</small></button></div>
+<div id="gadgets"><button id="sonarBtn" aria-label="Sonar"><span>📡</span><small>Sonar</small></button><button id="decoyBtn" aria-label="Leurre"><span>🚩</span><small>Leurre</small></button><button id="grapBtn" aria-label="Grappin" hidden><span>🪝</span><small>Grappin</small></button></div>
 <div id="stam" hidden></div><div id="alertFx"></div><div id="ptsFx"></div><div id="shieldIco" hidden>🛡️</div>
 <div id="buildBar" hidden><div id="buildMat"></div></div>
 <div id="moves">
@@ -209,6 +209,8 @@ body.intro>*:not(#intro):not(canvas):not(script){visibility:hidden}
 #gadgets small{font:600 11px system-ui,sans-serif;margin-top:-6px}
 #gadgets button.cd::after{content:'';position:absolute;inset:0;background:rgba(0,0,0,.55);transform-origin:bottom;transform:scaleY(var(--cd))}
 #gadgets button:disabled{opacity:.35}
+#gadgets button[hidden]{display:none}
+#gadgets button.on{border-color:#ffd36a;box-shadow:0 0 0 2px rgba(255,211,106,.45)}
 #alertFx{position:fixed;inset:0;pointer-events:none;transition:box-shadow .4s}
 #stam{position:fixed;left:calc(50% + 52px);top:calc(50% - 10px);width:36px;height:36px;border-radius:50%;pointer-events:none;background:conic-gradient(#9dff7a calc(var(--v,1) * 360deg),rgba(20,12,6,.45) 0);-webkit-mask:radial-gradient(circle,transparent 10px,#000 11px);mask:radial-gradient(circle,transparent 10px,#000 11px);filter:drop-shadow(0 1px 3px rgba(0,0,0,.5))}
 #stam.low{background:conic-gradient(#ff5a4a calc(var(--v,1) * 360deg),rgba(20,12,6,.45) 0);animation:tutoP .5s infinite}
