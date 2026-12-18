@@ -231,7 +231,7 @@ export function createGame(E) {
   function actorMove(a, vx, vz, dt) {
     a.pos.x += vx * dt; a.pos.z += vz * dt;
     for (let it = 0; it < 2; it++) for (const s of world.solidsNear(a.pos.x, a.pos.z, 1)) {
-      if (s.y1 <= a.pos.y + 0.42 || s.y0 >= a.pos.y + 1.75) continue;
+      if (s.y1 <= a.pos.y + (s.stair ? 0.8 : 0.42) || s.y0 >= a.pos.y + 1.75) continue;
       const qx = clamp(a.pos.x, s.x0, s.x1), qz = clamp(a.pos.z, s.z0, s.z1);
       const dx = a.pos.x - qx, dz = a.pos.z - qz, d2 = dx * dx + dz * dz;
       if (d2 < 0.09 && d2 > 1e-8) { const d = Math.sqrt(d2), k = (0.3 - d) / d; a.pos.x += dx * k; a.pos.z += dz * k; }
@@ -883,7 +883,7 @@ export function createGame(E) {
       r: NET.role, g: NET.g, sk: normSkin(E.skin?.()), ph: S.phase,
       p: pos.toArray().map(r2), h: r3(player.root.rotation.y), s: r2(E.speed?.() || 0), a: player.air ? 1 : 0, st: S.meStun > 0 || S.inv > 0 ? 1 : 0, lv: S.lives, ko: S.ko,
       sh: NET.shots, f, win: NET.win, sd: NET.seed, sn: NET.sonar || 0, tp: NET.trapped || 0,
-      ac: E.acc?.() || null, bn: NET.bonus || null, lost: NET.lost || null,
+      ac: E.acc?.() || null, bn: NET.bonus || null, lost: NET.lost || null, cl: E.climbing?.() || 0,
       ...(E.ident?.() || {}),
       dc: myDecoy ? [...myDecoy.at.toArray().map(r2), myDecoy.id] : null,
       bd: myPieces().map(p => [+p.id.slice(1), p.sp.t, p.sp.x, p.sp.y, p.sp.z, p.sp.r, p.hp]),
@@ -963,7 +963,7 @@ export function createGame(E) {
       B.pos.lerp(target, 1 - Math.exp(-dt * 12));
       const h = +q.h || 0, df = Math.atan2(Math.sin(h - B.heading), Math.cos(h - B.heading));
       B.heading += df * (1 - Math.exp(-dt * 14));
-      B.speed = +q.s || 0; B.grounded = !q.a;
+      B.speed = +q.s || 0; B.grounded = !q.a; bot.climb = q.cl | 0;
     }
     bot.root.position.copy(B.pos);
     bot.root.rotation.y = B.heading;

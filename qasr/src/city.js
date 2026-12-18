@@ -516,10 +516,10 @@ function buildHouse(key, G, sol, seats, doors, props, specials, M) {
     const ix0 = x0 + wt, ix1 = x1 - wt, iz0 = z0 + wt, iz1 = z1 - wt;
     const alongX = ix1 - ix0 >= iz1 - iz0;               // l'escalier suit la grande longueur
     const L = alongX ? ix1 - ix0 : iz1 - iz0, Wd = alongX ? iz1 - iz0 : ix1 - ix0;
-    const st = L >= 4 && Wd >= 3.2 ? R.st : 1;           // trop petit : un seul niveau
+    const st = L >= 4.6 && Wd >= 3.2 ? R.st : 1;         // trop petit : un seul niveau
     const lvl = k => (k >= st ? floorTop : base + k * STORY);
     // escaliers : deux couloirs de 1 m contre le mur du fond, sens alternés
-    const LW = 1.0, Ls = Math.min(L - 1.3, 3.6), s0 = 0.65;
+    const LW = 1.0, s0 = 1.3, Ls = Math.min(L - s0 - 0.7, 3.6);
     let latFar = true, lonStart = true;
     const laneRect = k => {
       let l0 = k % 2 ? Wd - 2 * LW : Wd - LW;                     // couloir A (pair) contre le mur, B (impair) à côté
@@ -575,11 +575,22 @@ function buildHouse(key, G, sol, seats, doors, props, specials, M) {
         if (alongX) { bx0 = lr.x0 + (lr.x1 - lr.x0) * u0; bx1 = lr.x0 + (lr.x1 - lr.x0) * u1; bz0 = lr.z0; bz1 = lr.z1; }
         else { bz0 = lr.z0 + (lr.z1 - lr.z0) * u0; bz1 = lr.z0 + (lr.z1 - lr.z0) * u1; bx0 = lr.x0; bx1 = lr.x1; }
         G.plaster.box(bx0, yy - 0.25, bz0, bx1, yy, bz1, mix(tintC, col('#fff4e0'), 0.1), 0.35, 0, false);
-        sol(bx0, y0 - 0.05, bz0, bx1, yy, bz1);
+        sol(bx0, y0 - 0.05, bz0, bx1, yy, bz1, { stair: true });
       }
     }
     // murs : vraies fenêtres à chaque étage (on peut s'y cacher et tirer au travers)
     const WIN = 0.95, WY0 = 1.0, WY1 = 2.0;
+    const nearStairs = (side, u0, u1) => {
+      if (st < 2) return false;
+      for (let kk = 0; kk < st; kk++) {
+        const lr = laneRect(kk);
+        const d = side === 'n' ? lr.z0 - iz0 : side === 's' ? iz1 - lr.z1 : side === 'w' ? lr.x0 - ix0 : ix1 - lr.x1;
+        if (d > 0.8) continue;
+        const lu0 = side === 'n' || side === 's' ? lr.x0 : lr.z0, lu1 = side === 'n' || side === 's' ? lr.x1 : lr.z1;
+        if (u1 > lu0 - 0.4 && u0 < lu1 + 0.4) return true;
+      }
+      return false;
+    };
     const wall = (side, a0, a1) => {
       const ax = side === 'n' || side === 's';
       const put = (u0, u1, y0, y1) => {
@@ -604,6 +615,7 @@ function buildHouse(key, G, sol, seats, doors, props, specials, M) {
         for (let w = 0; w < nWin; w++) {
           const u = a0 + (len * (w + 0.5)) / nWin;
           if (holes.some(hh => u + WIN / 2 > hh.u0 - 0.3 && u - WIN / 2 < hh.u1 + 0.3)) continue;
+          if (nearStairs(side, u - WIN / 2, u + WIN / 2)) continue;
           if (r(300 + k * 7 + w + side.charCodeAt(0)) < 0.25) continue;
           holes.push({ u0: u - WIN / 2, u1: u + WIN / 2, y0: lvl(k) + WY0, y1: Math.min(lvl(k) + WY1, yt - 0.2) });
         }
@@ -629,9 +641,12 @@ function buildHouse(key, G, sol, seats, doors, props, specials, M) {
     const free = Math.max(0.8, Wd - 2 * LW);                       // largeur libre entre banquette et escalier
     const lat = latFar ? Math.min(1.2, free / 2) : Wd - Math.min(1.2, free / 2);
     let tx = alongX ? cxm : ix0 + lat, tz = alongX ? iz0 + lat : czm;
-    for (const off of [0, 1.2, -1.2, 1.8, -1.8]) {
+    // pied de l'escalier : la zone d'accès devant la première marche reste libre
+    const l0 = laneRect(0), foot = alongX ? { x0: lonStart ? ix0 : l0.x1, x1: lonStart ? l0.x0 : ix1, z0: l0.z0 - 0.6, z1: l0.z1 + 0.6 } : { x0: l0.x0 - 0.6, x1: l0.x1 + 0.6, z0: lonStart ? iz0 : l0.z1, z1: lonStart ? l0.z0 : iz1 };
+    for (const off of [0, 1.2, -1.2, 1.8, -1.8, 2.4, -2.4]) {
       const cx2 = alongX ? cxm + off : tx, cz2 = alongX ? tz : czm + off;
-      if (!hit(doorZone, { x0: cx2 - 0.9, x1: cx2 + 0.9, z0: cz2 - 0.9, z1: cz2 + 0.9 })) { tx = cx2; tz = cz2; break; }
+      const zr = { x0: cx2 - 0.9, x1: cx2 + 0.9, z0: cz2 - 0.9, z1: cz2 + 0.9 };
+      if (!hit(doorZone, zr) && !(st > 1 && hit(foot, zr))) { tx = cx2; tz = cz2; break; }
     }
     G.cloth.sheet([tx - 1, base + 0.05, tz - 0.6], [tx + 1, base + 0.05, tz - 0.6], [tx + 1, base + 0.05, tz + 0.6], [tx - 1, base + 0.05, tz + 0.6], 0, col(info.accent === '#efe5d3' ? '#9a2f22' : info.accent), 2, 2);
     G.wood.box(tx - 0.35, base, tz - 0.3, tx + 0.35, base + 0.35, tz + 0.3, col('#a07a52'), 0.5, 0, false);
@@ -695,7 +710,7 @@ function buildStairs(R, x0, x1, z0, z1, base, topY, G, sol, tint, seats) {
     else { bz0 = z1 - 0.6 - run * (s + 1); bz1 = z1; bx0 = x0 + 0.25; bx1 = x1 - 0.25; }
     if (s === n - 1) { if (alongX) bx0 = x0; else bz0 = z0; }
     G.plaster.box(bx0, base - 1, bz0, bx1, tp, bz1, tint, 0.35, 0);
-    sol(bx0, base - 3, bz0, bx1, tp, bz1);
+    sol(bx0, base - 3, bz0, bx1, tp, bz1, { stair: true });
   }
   // muret en pente
   const k = 14;

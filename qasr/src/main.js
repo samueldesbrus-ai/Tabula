@@ -243,6 +243,7 @@ async function start(hotData) {
     guideDone: () => { try { localStorage.setItem('qasr.guide', '1'); } catch (e) {} },
     autoAim: () => reg.aim === 'forte',
     pickBonus: cb => pickBonus(cb),
+    climbing: () => player.climb || 0,
     skin: () => skin,
     speed: () => speed,
     reseed: sd => world.reseed(sd, pos.x, pos.z),
@@ -417,6 +418,7 @@ async function start(hotData) {
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('jumpBtn').addEventListener(ev, () => (jumpHeld = false));
   addEventListener('keyup', e => { if (e.code === 'Space') jumpHeld = false; });
   function doRoll() {
+    if (wall) { endWall(); return; }
     if (rollT > 0 || rollCd > 0 || !grounded || player.sitting || ctx.busy || game.stunned()) return;
     rollT = 0.5; rollCd = 1.1; player.roll(); sfx('roll');
   }
@@ -450,6 +452,15 @@ async function start(hotData) {
     if (game.playerShoot(v.normalize(), reg.aim)) { pitch = Math.min(1.2, pitch + 0.015); feel('shot'); }
   }
 
+  // jauge d'endurance, près du héros
+  let lastSt = -1;
+  function renderStamina() {
+    const show = wall || stamina < 0.999;
+    const v = Math.round(stamina * 40) / 40;
+    if (v === lastSt && show === !$('stam').hidden) return;
+    lastSt = v; $('stam').hidden = !show;
+    $('stam').style.setProperty('--v', v); $('stam').classList.toggle('low', v < 0.25 || exhausted);
+  }
   // ---------- interface ----------
   let toastTimer = 0;
   function toast(msg, dur = 3.6) {
@@ -774,7 +785,8 @@ async function start(hotData) {
   function pushOut() {
     for (let it = 0; it < 2; it++) {
       for (const s of world.solidsNear(pos.x, pos.z, 1)) {
-        if (s.y1 <= pos.y + 0.42 || s.y0 >= pos.y + 1.75) continue;
+        // marches d'escalier : plus étroites que le corps, on les franchit (le sol suit marche par marche)
+        if (s.y1 <= pos.y + (s.stair ? 0.8 : 0.42) || s.y0 >= pos.y + 1.75) continue;
         const qx = clamp(pos.x, s.x0, s.x1), qz = clamp(pos.z, s.z0, s.z1);
         let dx = pos.x - qx, dz = pos.z - qz;
         const d2 = dx * dx + dz * dz;
@@ -791,13 +803,65 @@ async function start(hotData) {
 
   // double saut : s'agripper au haut d'un mur devant soi et se hisser
   let climb = null;
+  // ---------- escalade : on s'accroche à un mur, on grimpe tant qu'il reste de l'endurance ----------
+  let wall = null, stamina = 1, exhausted = false, leap = 0;
+  // le mur devant soi à la hauteur y : la boîte touchée et la normale de sa face (vers le joueur)
+  function wallAt(dx, dz, y, reach = 0.62, from = pos) {
+    const px = from.x + dx * reach, pz = from.z + dz * reach;
+    for (const s of world.solidsNear(px, pz, 0.8)) {
+      if (y < s.y0 || y > s.y1 || px < s.x0 || px > s.x1 || pz < s.z0 || pz > s.z1 || s.piece) continue;
+      const ox = Math.max(s.x0 - from.x, 0, from.x - s.x1), oz = Math.max(s.z0 - from.z, 0, from.z - s.z1);
+      if (ox < 0.05 && oz < 0.05) continue; // on est dedans
+      return ox >= oz ? { s, nx: from.x > s.x1 ? 1 : -1, nz: 0 } : { s, nx: 0, nz: from.z > s.z1 ? 1 : -1 };
+    }
+    return null;
+  }
+  function startWall(w) {
+    if (exhausted || stamina < 0.08) return false;
+    wall = { nx: w.nx, nz: w.nz };
+    if (w.nx) pos.x = (w.nx > 0 ? w.s.x1 : w.s.x0) + w.nx * 0.34; else pos.z = (w.nz > 0 ? w.s.z1 : w.s.z0) + w.nz * 0.34;
+    heading_ = Math.atan2(-w.nx, -w.nz); vy = 0; speed = 0; gliding = false; glider.visible = false;
+    player.climb = 1; sfx('wood', 0.4);
+    if (aides.climb === undefined) setTimeout(() => tip('climb', 'Accroché ! Pousse le joystick pour grimper ; la jauge, c’est ton endurance. Roule pour lâcher.'), 300);
+    return true;
+  }
+  function endWall(fallSpeed = 0) { wall = null; player.climb = 0; vy = fallSpeed; grounded = false; }
+  // rétablissement : passer par-dessus le rebord
+  function mantle(top, fx, fz) {
+    climb = { t: 0, d: 0.6, x0: pos.x, z0: pos.z, y0: pos.y, x1: pos.x + fx * 0.75, z1: pos.z + fz * 0.75, top };
+    endWall(); player.gesture(0.6); sfx('wood', 0.5);
+  }
+  function updateWall(dt, mx, my) {
+    const fx = -wall.nx, fz = -wall.nz;                       // face au mur
+    const tx = -wall.nz, tz = wall.nx;                        // le long du mur
+    const camR = [Math.cos(yaw), -Math.sin(yaw)], sgn = tx * camR[0] + tz * camR[1] >= 0 ? 1 : -1;
+    const up = my, side = mx * sgn, moving = Math.abs(up) + Math.abs(side) > 0.15;
+    if (leap > 0) { const k = Math.min(leap, dt); leap -= k; pos.y += k * 5.2; }
+    else pos.y += up * 1.6 * dt;
+    // de côté, seulement si le mur continue
+    if (Math.abs(side) > 0.15) { const nx = pos.x + tx * side * 1.25 * dt, nz = pos.z + tz * side * 1.25 * dt; if (wallAt(fx, fz, pos.y + 1.1, 0.62, { x: nx, z: nz })) { pos.x = nx; pos.z = nz; } }
+    stamina -= dt * (leap > 0 ? 0 : moving ? 0.17 : 0.06);
+    player.climb = moving || leap > 0 ? 2 : 1;
+    heading_ = Math.atan2(fx, fz);
+    // en haut du mur : plus rien à hauteur de poitrine, mais un rebord sous les mains
+    if (!wallAt(fx, fz, pos.y + 1.25)) {
+      const top = world.groundAt(pos.x + fx * 0.75, pos.z + fz * 0.75, pos.y + 2.2, 0);
+      if (top > pos.y + 0.3 && world.groundAt(pos.x + fx * 0.75, pos.z + fz * 0.75, top + 1.7, 0) <= top + 0.05) return mantle(top, fx, fz);
+      if (!wallAt(fx, fz, pos.y + 0.4)) return endWall();     // le mur s'arrête : on lâche
+    }
+    // descendu jusqu'au sol
+    const g = world.groundAt(pos.x, pos.z, pos.y + 0.2, 0.3);
+    if (up < -0.15 && pos.y <= g + 0.05) { pos.y = g; endWall(); grounded = true; return; }
+    if (pos.y < g) pos.y = g;
+    if (stamina <= 0) { stamina = 0; exhausted = true; endWall(); toast('Plus d’endurance : tu lâches prise !'); }
+  }
   function tryGrab() {
     const fx = Math.sin(heading_), fz = Math.cos(heading_);
     for (const reach of [0.55, 0.8, 1.05]) {
       const px = pos.x + fx * reach, pz = pos.z + fz * reach;
       const top = world.groundAt(px, pz, pos.y + 2.7, 0);
       const rise = top - pos.y, fromGround = top - takeoffY;
-      if (rise < 0.3 || rise > 2.2 || fromGround > 2.75 || fromGround < 0.5) continue;
+      if (rise < 0.3 || rise > 1.9 || fromGround < 0.5) continue;
       // de la place au-dessus du rebord ?
       if (world.groundAt(px, pz, top + 1.8, 0) > top + 0.05) continue;
       const ex = pos.x + fx * (reach + 0.25), ez = pos.z + fz * (reach + 0.25);
@@ -807,7 +871,9 @@ async function start(hotData) {
       sfx('wood', 0.5);
       return true;
     }
-    return false;
+    // pas de rebord à portée : on s'accroche au mur
+    const w = wallAt(fx, fz, pos.y + 1.1) || wallAt(fx, fz, pos.y + 0.6);
+    return w ? startWall(w) : false;
   }
 
   // ---------- boucle ----------
@@ -850,20 +916,29 @@ async function start(hotData) {
     }
     speed = lerp(speed, targetSpeed, 1 - Math.exp(-dt * (grounded ? 9 : 2)));
     if (TEST && window.__qasr && window.__qasr.forceSpeed !== undefined) speed = window.__qasr.forceSpeed;
-    if (climb) {} else if (mag > 0.1 && !ctx.busy && !game.stunned()) { pos.x += vx * speed * dt; pos.z += vz * speed * dt; }
+    if (wall) { if (game.stunned()) endWall(); else updateWall(dt, mx, my); }
+    else if (climb) {} else if (mag > 0.1 && !ctx.busy && !game.stunned()) { pos.x += vx * speed * dt; pos.z += vz * speed * dt; }
     else if (!grounded) { pos.x += Math.sin(heading_) * speed * dt; pos.z += Math.cos(heading_) * speed * dt; }
 
     // assis : on glisse vers le siège
     if (player.sitting && seatT) { pos.x = lerp(pos.x, seatT.x, 1 - Math.exp(-dt * 10)); pos.z = lerp(pos.z, seatT.z, 1 - Math.exp(-dt * 10)); }
-    else if (!climb) pushOut();
+    else if (!climb && !wall) pushOut();
 
     // saut et gravité
     if (jumpQueued) {
       jumpQueued = false;
       if (player.sitting) { player.sitting = false; seatT = null; }
-      else if (grounded && !ctx.busy && !game.stunned()) { vy = 6.6; grounded = false; player.jump(); sfx('step', 1.6); if (aides.grab === undefined && ctx.time > 20) setTimeout(() => tip('grab', 'Saute deux fois devant un muret pour t’y agripper et grimper.'), 900); }
+      else if (grounded && !ctx.busy && !game.stunned()) { vy = 6.6; grounded = false; player.jump(); sfx('step', 1.6); if (aides.grab === undefined && ctx.time > 20) setTimeout(() => tip('grab', 'Saute vers un mur en poussant le joystick : tu t’y accroches, puis tu grimpes.'), 900); }
+      else if (wall) { if (stamina > 0.15 && leap <= 0) { leap = 0.25; stamina -= 0.18; player.climb = 2; sfx('step', 1.3); } }
       else if (!grounded && !climb && !grabUsed) { grabUsed = true; tryGrab(); }
     }
+    // en l'air en poussant vers un mur : on s'y accroche (sauter sur un mur = s'agripper)
+    if (!wall && !climb && !grounded && airTime > 0.12 && vy < 3 && mag > 0.5 && !game.stunned()) {
+      const hx = Math.sin(heading_), hz = Math.cos(heading_);
+      if (vx * hx + vz * hz > 0.6) { const w = wallAt(hx, hz, pos.y + 1.1, 0.5); if (w && w.s.y1 - pos.y > 1.6) startWall(w); }
+    }
+    // endurance : elle revient au sol
+    if (grounded && !wall) { stamina = Math.min(1, stamina + dt * 0.45); if (stamina > 0.35) exhausted = false; }
     if (climb) {
       climb.t += dt;
       const k = Math.min(1, climb.t / climb.d);
@@ -873,24 +948,24 @@ async function start(hotData) {
       vy = 0;
       if (k >= 1) { pos.set(climb.x1, climb.top, climb.z1); climb = null; grounded = true; airTime = 0; player.land(false); }
     }
-    if (grounded) { takeoffY = pos.y; grabUsed = false; }
+    if (grounded && !wall) { takeoffY = pos.y; grabUsed = false; }
     // roulade : un élan court dans la direction du héros (on esquive les tirs au milieu)
     rollCd = Math.max(0, rollCd - dt);
     if (rollT > 0) { rollT -= dt; const k = 7 * Math.min(1, rollT / 0.25 + 0.3); pos.x += Math.sin(heading_) * k * dt; pos.z += Math.cos(heading_) * k * dt; pushOut(); }
     // vol plané : saut maintenu en l'air, le drap du héros freine la chute
-    const glide = !grounded && !climb && jumpHeld && vy < 0 && airTime > 0.25 && !game.stunned();
+    const glide = !grounded && !climb && !wall && jumpHeld && vy < 0 && airTime > 0.25 && !game.stunned();
     if (glide) { vy = Math.max(vy, -2.3); if (mag <= 0.1) { pos.x += Math.sin(heading_) * 3.5 * dt; pos.z += Math.cos(heading_) * 3.5 * dt; } }
     if (glide !== gliding) { gliding = glide; glider.visible = glide; if (glide) sfx('roll', 0.6); }
     if (!grounded && !climb && airTime > 0.75 && !gliding && aides.grab) tip('plane', 'Maintiens Saut en l’air pour planer avec ton drap.');
     if (gliding) { glider.position.copy(pos).add(new THREE.Vector3(0, 2.25, 0)); glider.rotation.y = heading_; glider.children[0].rotation.z = Math.sin(t * 8) * 0.04; }
     // coincé dans un volume (chute à travers un toit, bord de chunk…) : on remonte sur le dessus
-    if (!climb && world.blockedAt(pos.x, pos.z, pos.y)) {
+    if (!climb && !wall && world.blockedAt(pos.x, pos.z, pos.y)) {
       stuckT += dt;
-      if (stuckT > 0.35) { const up = world.groundAt(pos.x, pos.z, pos.y + 9, 9); if (up > pos.y + 0.3) { pos.y = up; vy = 0; camTargetY = up; } stuckT = 0; }
+      if (stuckT > 0.35) { const e = world.escape(pos.x, pos.z, pos.y); if (e) { pos.set(e.x, e.y, e.z); vy = 0; camTargetY = e.y; } stuckT = 0; }
     } else stuckT = 0;
     const ground = world.groundAt(pos.x, pos.z, pos.y, grounded ? 0.45 : 0.05);
-    if (!climb) { vy -= 19 * dt; pos.y += vy * dt; }
-    if (climb) { /* hisse en cours */ }
+    if (!climb && !wall) { vy -= 19 * dt; pos.y += vy * dt; }
+    if (climb || wall) { /* hisse ou escalade en cours */ }
     else if (pos.y <= ground) {
       if (!grounded) { player.land(airTime > 0.55); if (airTime > 0.3) sfx('step', 1.8); }
       pos.y = ground; vy = 0; grounded = true; airTime = 0;
@@ -898,7 +973,8 @@ async function start(hotData) {
       pos.y = ground; vy = 0;
     } else { grounded = false; airTime += dt; }
     if (pos.y < -20) { pos.set(0, 0, 5.5); vy = 0; }
-    player.air = !grounded && airTime > 0.12 && !climb;
+    player.air = !grounded && airTime > 0.12 && !climb && !wall;
+    renderStamina();
 
     player.root.position.copy(pos);
     player.root.rotation.y = heading_;
@@ -1044,6 +1120,7 @@ async function start(hotData) {
         }
         return out;
       },
+      climbState: () => ({ wall: !!wall, stamina: +stamina.toFixed(2), exhausted, climb: !!climb }),
       step(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) update(dt); renderer.render(scene, camera); },
       info() { return { bot: game.B.pos.toArray().map(v => +v.toFixed(1)), bstate: game.B.state, phase: game.S.phase, status: $('status').textContent, info: renderer.info.render, label: actLabel.textContent, hidden: actBox.hidden, pos: pos.toArray().map(v => +v.toFixed(2)), grounded, chunks: world.chunks.size, stun: game.S.meStun, flags: Object.fromEntries(Object.entries(game.S.flags).map(([k, f]) => [k, { v: f.v, c: f.carrier, at: f.at && f.at.toArray().map(v => +v.toFixed(1)), b: !!f.base }])), toast: $('toast').textContent, end: !$('endScreen').hidden && $('endTitle').textContent }; },
     };

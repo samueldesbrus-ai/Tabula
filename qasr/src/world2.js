@@ -802,8 +802,22 @@ export function buildWorld(scene, T, ctx, M) {
 
   function blockedAt(x, z, y) {
     const a = cells.get(ck(cellOf(x), cellOf(z)));
-    if (a) for (const s of a) if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && s.y0 < y + 1.6 && s.y1 > y + 0.45) return true;
+    if (a) for (const s of a) if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && s.y0 < y + 1.6 && s.y1 > y + (s.stair ? 0.8 : 0.45)) return s;
     return false;
+  }
+  // coincé dans un volume : la sortie la plus proche (sur le côté si possible, sinon juste au-dessus)
+  function escape(x, z, y) {
+    const s = blockedAt(x, z, y); if (!s) return null;
+    const opts = [[s.x0 - 0.32, z, x - s.x0], [s.x1 + 0.32, z, s.x1 - x], [x, s.z0 - 0.32, z - s.z0], [x, s.z1 + 0.32, s.z1 - z]].sort((p, q) => p[2] - q[2]);
+    if (s.y1 - y > 1.2) for (const [nx, nz, d] of opts) {
+      if (d > 1.2) break;
+      const g = groundAt(nx, nz, y + 0.45, 0.9);
+      if (g > y - 1.6 && !blockedAt(nx, nz, g)) return { x: nx, y: g, z: nz };
+    }
+    // au-dessus : la première surface libre, pas le toit le plus haut
+    let cur = y;
+    for (let it = 0; it < 8; it++) { const b = blockedAt(x, z, cur); if (!b) break; cur = b.y1; }
+    return { x, y: cur, z };
   }
   function solidHit(x, y, z) {
     const a = cells.get(ck(cellOf(x), cellOf(z)));
@@ -816,5 +830,5 @@ export function buildWorld(scene, T, ctx, M) {
     return y < terrainH(x, z);
   }
   function mergeScenery() { let n = 0; for (const g of scenery) n += mergeStatic(g, o => occluders.includes(o)); return n; }
-  return { mergeScenery, reseed, blockedAt, solidAt, solidHit, addSolid, removeSolids, occluders, interactables, update, applyState, solidsNear, groundAt, streamAround, chunks, cells, ck, cellOf };
+  return { mergeScenery, reseed, blockedAt, escape, solidAt, solidHit, addSolid, removeSolids, occluders, interactables, update, applyState, solidsNear, groundAt, streamAround, chunks, cells, ck, cellOf };
 }

@@ -149,6 +149,19 @@ function makeAccessory(id) {
   return g;
 }
 
+const _U = new THREE.Vector3(), _R = new THREE.Vector3(), _F = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _pq = new THREE.Quaternion(), _pi = new THREE.Quaternion(), _id = new THREE.Quaternion();
+// tourne un os pour que sa direction (de lui vers son enfant) devienne dir, en monde ; w dose le mélange
+function aimBone(bone, child, dir, w) {
+  if (!bone || !child) return;
+  bone.getWorldPosition(_a); child.getWorldPosition(_b);
+  _b.sub(_a); if (_b.lengthSq() < 1e-8) return; _b.normalize();
+  _q.setFromUnitVectors(_b, dir); if (w < 1) _q.slerp(_id, 1 - w);
+  bone.parent.getWorldQuaternion(_pq); _pi.copy(_pq).invert();
+  bone.quaternion.premultiply(_pq).premultiply(_q).premultiply(_pi);
+  bone.updateMatrixWorld(true);
+}
+
 export class Hero {
   static async load(url, sk) {
     const anims = await makeLoader().parseAsync(await loadModel('anims'), '');
@@ -179,7 +192,8 @@ export class Hero {
     this.root.add(this.bucketHolder);
     this.bucketHolder.add(bucket);
 
-    this.w = { idle: 1, walk: 0, jog: 0, sprint: 0, sit: 0, air: 0 };
+    this.w = { idle: 1, walk: 0, jog: 0, sprint: 0, sit: 0, air: 0, climb: 0 };
+    this.climb = 0; // escalade : 0 non, 1 accroché, 2 en mouvement
     this.setModel(model);
     this.stepPhase = 0;
   }
@@ -302,6 +316,25 @@ export class Hero {
   jump() { this.play('Jump_Start', 0.35, 0.05); }
   land(hard) { if (hard) this.play('Jump_Land', 0.45, 0.05); }
 
+  // pose d'escalade : chaque membre est orienté dans l'espace (haut, vers le mur, côté),
+  // bras opposé et jambe opposée montent ensemble, comme on grimpe pour de vrai
+  climbPose(w) {
+    const B = this.B; if (!B.upperarm_l || !B.thigh_l) return;
+    const U = _U.set(0, 1, 0);
+    B.upperarm_r.getWorldPosition(_R); B.upperarm_l.getWorldPosition(_a);
+    _R.sub(_a); _R.y = 0; _R.normalize();
+    _F.crossVectors(U, _R).normalize();
+    const s = Math.sin((this.climbPhase || 0) * Math.PI * 2), kl = 0.5 + 0.5 * s, kr = 1 - kl;
+    const v = (u, f, r, side) => _d.set(0, 0, 0).addScaledVector(U, u).addScaledVector(_F, f).addScaledVector(_R, r * side).normalize();
+    for (const [sd, side, k, lift] of [['l', -1, kl, kr], ['r', 1, kr, kl]]) {
+      aimBone(B['upperarm_' + sd], B['lowerarm_' + sd], v(0.35 + 0.65 * k, 0.5 - 0.15 * k, 0.5 - 0.3 * k, side), w);
+      aimBone(B['lowerarm_' + sd], B['hand_' + sd], v(0.65 + 0.35 * k, 0.55, 0.05, side), w);
+      aimBone(B['thigh_' + sd], B['calf_' + sd], v(-(0.95 - 0.5 * lift), 0.15 + 0.6 * lift, 0.12, side), w);
+      aimBone(B['calf_' + sd], B['foot_' + sd], v(-1, 0.05 + 0.1 * lift, 0, side), w);
+    }
+    if (B.Head && B.neck_01) aimBone(B.neck_01, B.Head, v(1, 0.15, 0, 1), w * 0.6);
+  }
+
   update(dt, speed, time) {
     const A = this.A, W = this.w;
     if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) this._flash(false); }
@@ -310,9 +343,10 @@ export class Hero {
     const sprint = smooth(4.8, 6.2, speed), jog = smooth(2.4, 3.8, speed) * (1 - sprint), walk = smooth(0.15, 1.0, speed) * (1 - jog - sprint);
     const tgt = {
       sit: this.sitting ? 1 : 0,
-      air: this.air && !this.sitting ? 1 : 0,
+      climb: this.climb ? 1 : 0,
+      air: this.air && !this.sitting && !this.climb ? 1 : 0,
     };
-    const free = (1 - tgt.sit) * (1 - tgt.air);
+    const free = (1 - tgt.sit) * (1 - tgt.air) * (1 - tgt.climb);
     tgt.walk = walk * free; tgt.jog = jog * free; tgt.sprint = sprint * free;
     tgt.idle = Math.max(0, 1 - walk - jog - sprint) * free;
     for (const n in tgt) W[n] = lerp(W[n], tgt[n], n === 'air' ? 1 - Math.exp(-dt * 16) : k);
@@ -326,8 +360,9 @@ export class Hero {
     }
     const rest = this.one?.upper ? 1 : 1 - one;
     const armed = !!this.gun && !!A.Pistol_Idle_Loop;
-    A.Idle_Loop?.setEffectiveWeight(W.idle * rest * (armed ? 0 : 1));
-    A.Pistol_Idle_Loop?.setEffectiveWeight(W.idle * rest * (armed ? 1 : 0));
+    // en escalade, la pose de repos sert de base : bras et jambes sont placés ensuite, à la main
+    A.Idle_Loop?.setEffectiveWeight((W.idle + W.climb) * rest * (armed ? 0 : 1));
+    A.Pistol_Idle_Loop?.setEffectiveWeight((W.idle + W.climb) * rest * (armed ? 1 : 0));
     A.Walk_Loop?.setEffectiveWeight(W.walk * rest);
     A.Jog_Fwd_Loop?.setEffectiveWeight(W.jog * rest);
     A.Sprint_Loop?.setEffectiveWeight(W.sprint * rest);
@@ -342,6 +377,8 @@ export class Hero {
     if (Math.floor(prev) !== Math.floor(this.stepPhase) && speed > 0.3 && !this.air && this.onStep) this.onStep(speed);
     this.mixer.update(dt);
     this.root.updateMatrixWorld(true);
+    if (this.climb === 2) this.climbPhase = (this.climbPhase || 0) + dt * 1.5;
+    if (W.climb > 0.01) this.climbPose(W.climb);
     const hand = this.B.hand_r.getWorldPosition(new THREE.Vector3());
     this.root.worldToLocal(hand);
     this.bucketHolder.position.copy(hand);
