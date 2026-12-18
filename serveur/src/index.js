@@ -59,11 +59,29 @@ export class Forum {
       CREATE TABLE IF NOT EXISTS reactions (message INTEGER, uid TEXT, emoji TEXT, PRIMARY KEY (message, uid, emoji));
       CREATE TABLE IF NOT EXISTS notes (jeu TEXT, uid TEXT, note INTEGER, PRIMARY KEY (jeu, uid));
       CREATE TABLE IF NOT EXISTS limites (cle TEXT PRIMARY KEY, t INTEGER);
+      CREATE TABLE IF NOT EXISTS classement (jeu TEXT, uid TEXT, pseudo TEXT, avatar TEXT, etoiles INTEGER, maj INTEGER, PRIMARY KEY (jeu, uid));
     `);
     // les avis écrits (ajoutés après coup à la table des notes)
     for (const col of ['texte TEXT', 'auteur TEXT', 'avatar TEXT', 'maj INTEGER']) {
       try { this.sql.exec(`ALTER TABLE notes ADD COLUMN ${col}`); } catch (e) { /* déjà là */ }
     }
+  }
+
+  // classement des étoiles (victoires) d'un jeu
+  classement(jeu, uid) {
+    if (!JEUX.includes(jeu)) return { erreur: 'Jeu inconnu' };
+    const top = this.rows('SELECT pseudo, avatar, etoiles, uid FROM classement WHERE jeu = ? AND etoiles > 0 ORDER BY etoiles DESC, maj ASC LIMIT 20', jeu)
+      .map((r, i) => ({ rang: i + 1, pseudo: r.pseudo, avatar: r.avatar, etoiles: r.etoiles, moi: r.uid === uid }));
+    return { top };
+  }
+  score(b) {
+    if (!JEUX.includes(b.jeu) || !uidValide(b.uid)) return { erreur: 'Score impossible' };
+    const e = Math.floor(+b.etoiles);
+    if (!(e >= 0 && e <= 100000)) return { erreur: 'Score impossible' };
+    const pseudo = propre(b.pseudo, MAX_PSEUDO) || 'Anonyme', avatar = AVATARS.includes(b.avatar) ? b.avatar : 'lueur';
+    this.sql.exec(`INSERT INTO classement (jeu, uid, pseudo, avatar, etoiles, maj) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (jeu, uid) DO UPDATE SET pseudo = excluded.pseudo, avatar = excluded.avatar, etoiles = MAX(etoiles, excluded.etoiles), maj = excluded.maj`, b.jeu, b.uid, pseudo, avatar, e, Date.now());
+    return { ok: true };
   }
 
   rows(q, ...a) { return this.sql.exec(q, ...a).toArray(); }
@@ -83,6 +101,8 @@ export class Forum {
       else if (m === 'POST' && /^\/api\/sujets\/\d+\/messages$/.test(p)) r = this.repondre(+p.split('/')[3], body, ip);
       else if (m === 'POST' && p === '/api/reaction') r = this.reagir(body);
       else if (m === 'POST' && p === '/api/note') r = this.noter(body, ip);
+      else if (m === 'GET' && p === '/api/classement') r = this.classement(url.searchParams.get('jeu'), url.searchParams.get('uid'));
+      else if (m === 'POST' && p === '/api/classement') r = this.score(body);
       else if (m === 'GET' && p === '/api/avis') r = this.avis(url.searchParams.get('jeu'), url.searchParams.get('uid'));
       else if (m === 'POST' && p === '/api/admin/verifier') r = admin ? { ok: true } : { erreur: 'Code incorrect' };
       else if (m === 'POST' && p === '/api/admin/supprimer') r = admin ? this.supprimer(body) : { erreur: 'Code incorrect' };
