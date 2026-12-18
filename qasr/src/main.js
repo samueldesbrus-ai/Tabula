@@ -7,7 +7,7 @@ import { createGame } from './game.js';
 import { OUTFITS, COLORS, normSkin, skinModel, loadGun } from './hero.js';
 import { PIECES, ORDER, costText, canPay } from './build.js';
 import { cfRoom } from './netcf.js';
-import { wallet, BONUS, ACCESS, sendScore, getBoard } from './wallet.js';
+import { wallet, BONUS, ACCESS, sendScore, getBoard, tabulaId } from './wallet.js';
 import { setTension, setVolume } from './audio.js';
 import { initAudio, updateAudio, sfx } from './audio.js';
 import { clamp, lerp, smooth } from './util.js';
@@ -247,7 +247,8 @@ async function start(hotData) {
     speed: () => speed,
     reseed: sd => world.reseed(sd, pos.x, pos.z),
     takeBonuses: () => wallet.take(),
-    onEnd: (win, pts) => { wallet.reward(pts, win); sendScore(); renderWallet(); },
+    onEnd: (win, pts) => { wallet.reward(pts, win); if (win && !game.net()) sendScore(); renderWallet(); },
+    ident: () => { const id = tabulaId(); return id && id.pseudo ? { uid: id.uid, ps: id.pseudo, av: id.avatar } : null; },
     tension: on => setTension(on),
     dodging: () => rollT > 0.1,
     acc: () => wallet.get().porte,
@@ -568,17 +569,22 @@ async function start(hotData) {
   const panel = (title, html, onClose) => { $('pTitle').textContent = title; $('pBody').innerHTML = html; $('panel').hidden = false; onPanelClose = onClose || null; };
   const closePanel = () => { $('panel').hidden = true; const f = onPanelClose; onPanelClose = null; f?.(); };
   $('pClose').addEventListener('click', closePanel);
-  $('panel').addEventListener('click', e => { if (e.target.id === 'panel') closePanel(); });
+  $('panel').addEventListener('click', e => { if (e.target.id === 'panel' && !$('panel').classList.contains('modal')) closePanel(); });
   // duel : un bonus gratuit au choix pour la manche
+  let picking = null;
   function pickBonus(cb) {
-    let done = false, tm = 0;
-    const ids = Object.keys(BONUS);
-    const pick = (id, auto) => { if (done) return; done = true; clearTimeout(tm); onPanelClose = null; $('panel').hidden = true; if (auto) toast('Bonus tiré au sort : ' + BONUS[id].label); cb(id); };
+    picking?.cancel();
+    let done = false, left = 25;
+    const ids = Object.keys(BONUS), rand = () => ids[(Math.random() * ids.length) | 0];
+    const tick = setInterval(() => { left--; const el = $('pickCd'); if (el) el.textContent = `Sans choix, tirage au sort dans ${left} s.`; if (left <= 0) pick(rand(), true); }, 1000);
+    const pick = (id, auto) => { if (done) return; done = true; clearInterval(tick); picking = null; onPanelClose = null; $('panel').hidden = true; $('panel').classList.remove('modal'); if (auto) toast('Bonus tiré au sort : ' + BONUS[id].label); cb(id); };
+    picking = { cancel() { if (done) return; done = true; clearInterval(tick); picking = null; } };
     let h = '<p style="margin:0 0 6px;opacity:.85">Un bonus gratuit pour cette manche. Ton rival en choisit un aussi. Tes bonus achetés restent pour le solo.</p>';
     for (const [id, b] of Object.entries(BONUS)) h += `<div class="item"><i>${b.icon}</i><div>${b.label}<small>${b.desc}</small></div><button data-pick="${id}">Choisir</button></div>`;
-    panel('Ton bonus', h, () => pick(ids[(Math.random() * ids.length) | 0], true));
+    h += `<p id="pickCd" style="margin:8px 0 0;font-size:12.5px;opacity:.75">Sans choix, tirage au sort dans ${left} s.</p>`;
+    panel('Ton bonus', h, () => pick(rand(), true));
+    $('panel').classList.add('modal'); // un appui à côté ne ferme pas ce choix
     $('pBody').querySelectorAll('button[data-pick]').forEach(bt => bt.addEventListener('click', () => { sfx('pick'); pick(bt.dataset.pick); }));
-    tm = setTimeout(() => pick(ids[(Math.random() * ids.length) | 0], true), 15000);
   }
   function openShop() {
     const w = wallet.get();
@@ -602,7 +608,7 @@ async function start(hotData) {
     panel('Classement', '<p style="opacity:.8">Chargement…</p>');
     try {
       const { top, id } = await getBoard();
-      let h = `<p style="margin:0 0 6px;opacity:.85;font-size:13px">Les victoires de tous les joueurs de Tabula.${id?.pseudo ? '' : ' Choisis un pseudo dans le forum de Tabula pour y figurer.'}</p>`;
+      let h = `<p style="margin:0 0 6px;opacity:.85;font-size:13px">Victoires vérifiées par le serveur : les duels gagnés en ligne, et le solo (10 par jour au plus).${id?.pseudo ? '' : ' Choisis un pseudo dans le forum de Tabula pour y figurer.'}</p>`;
       if (!top.length) h += '<p>Personne encore : à toi de jouer !</p>';
       for (const r of top) { const el = document.createElement('span'); el.textContent = r.pseudo; h += `<div class="rank${r.moi ? ' me' : ''}"><b>${r.rang}</b><span>${el.innerHTML}</span><span style="flex:0">${r.etoiles} ★</span></div>`; }
       $('pBody').innerHTML = h;
@@ -679,22 +685,31 @@ async function start(hotData) {
   };
   $('enter').addEventListener('click', () => { if (mode === 'guide') game.start(0, null, { guide: true }); else game.start(level); go(); $('menuBtn').hidden = false; });
 
-  let room = null, roomTried = false;
+  let claudeRoom = null;
   const netMsg = t => ($('netmsg').textContent = t);
   const netBtns = on => { $('create').disabled = $('join').disabled = !on; };
   netBtns(false); netMsg('Connexion au salon…');
   (async () => {
-    // dans Claude : le salon de Claude ; ailleurs (Tabula, lien public) : le serveur de salles de Tabula
-    try { room = window.claude && typeof window.claude.use === 'function' ? await window.claude.use('room') : null; } catch (e) { room = null; }
-    if (!room) room = cfRoom();
-    roomTried = true;
+    // le salon de Claude ne sert que de secours : le serveur de Tabula relie Claude, Tabula et les liens publics
+    try { claudeRoom = window.claude && typeof window.claude.use === 'function' ? await window.claude.use('room') : null; } catch (e) { claudeRoom = null; }
     netBtns(true); netMsg('Crée une salle et donne le code à ton adversaire, ou tape le sien.');
   })();
+  async function openRoom(name) {
+    const p = cfRoom().join(name);
+    try {
+      return await Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('délai'), { code: 'injoignable' })), 6000))]);
+    } catch (e) {
+      p.then(r => r.leave()).catch(() => {});
+      if (e?.code === 'pleine' || !claudeRoom) throw e;
+      return claudeRoom.join(name);
+    }
+  }
   const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   async function joinRoom(code, role) {
     netBtns(false); netMsg('Entrée dans la salle ' + code + '…');
     try {
-      const r = await room.join('qasr-' + code.toLowerCase());
+      const r = await openRoom('qasr-' + code.toLowerCase());
+      if (TEST) window.__qasr.room = r;
       try { sessionStorage.setItem('qasr.room', JSON.stringify({ code, role })); } catch (e) {}
       game.start(level, { r, role, code });
       go(); $('menuBtn').hidden = false;
@@ -930,7 +945,7 @@ async function start(hotData) {
     fillIn.intensity = 1.6 * indoorK; fillIn.position.set(pos.x, pos.y + 2.0, pos.z);
     // héros transparent quand la caméra est collée à lui
     const fade = smooth(0.5, 1.1, camDist);
-    if (Math.abs(fade - heroFade) > 0.02 || fadeModel !== player.model) { heroFade = fade; fadeModel = player.model; player.model.traverse(o => { if (o.isMesh) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) { m.transparent = fade < 0.99; m.opacity = 0.25 + 0.75 * fade; m.depthWrite = fade > 0.99; } } }); }
+    if (Math.abs(fade - heroFade) > 0.02 || fadeModel !== player.model) { heroFade = fade; fadeModel = player.model; player.setFade(fade); }
     camera.position.copy(target).addScaledVector(off, camDist);
     camera.lookAt(target);
     // secousse : forte au début, s'éteint vite (moins forte si « réduire les secousses »)
@@ -1038,6 +1053,7 @@ async function start(hotData) {
     if (new URLSearchParams(location.search).get('test') !== 'net') game.start(1);
     return;
   }
+  setInterval(() => { if (document.hidden) game.netTick(); }, 1000);
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.05);

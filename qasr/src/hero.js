@@ -79,7 +79,7 @@ export async function skinModel(sk) {
     if (!x.isMesh) return;
     x.material = Array.isArray(x.material) ? x.material.map(mm => mm.clone()) : x.material.clone(); // matières propres à chaque personnage
     if (tex && /Ranger|Peasant/.test(x.material.name)) { x.material = x.material.clone(); x.material.map = tex; x.material.needsUpdate = true; }
-    if (o.hair && /Hair/.test(x.material.name)) { x.material = x.material.clone(); x.material.color.set(o.hair); }
+    if (/Hair/.test(x.material.name)) { x.material = x.material.clone(); if (o.hair) x.material.color.set(o.hair); x.material.roughness = Math.max(x.material.roughness, 0.92); x.material.metalness = 0; }
   });
   return m;
 }
@@ -217,6 +217,28 @@ export class Hero {
     if (this.accId) this.setAccessory(this.accId);
   }
   roll() { this.play('Roll', 0.55, 0.04); }
+  // héros estompé quand la caméra le frôle : une passe de profondeur d'abord, pour que seule
+  // la surface la plus proche soit dessinée (sinon on voit le crâne à travers les cheveux)
+  setFade(f) {
+    const on = f < 0.99;
+    if (on && this.fadeModel !== this.model) {
+      this.fadeModel = this.model; this.depthProxies?.forEach(d => d.parent?.remove(d));
+      this.depthProxies = [];
+      const dm = new THREE.MeshBasicMaterial({ colorWrite: false });
+      this.model.traverse(o => {
+        if (!o.isSkinnedMesh || !o.visible) return;
+        const d = new THREE.SkinnedMesh(o.geometry, dm); d.bind(o.skeleton, o.bindMatrix);
+        d.frustumCulled = false; d.renderOrder = -1; d.castShadow = false; d.userData.proxy = true;
+        o.parent.add(d); d.position.copy(o.position); d.quaternion.copy(o.quaternion); d.scale.copy(o.scale);
+        this.depthProxies.push(d);
+      });
+    }
+    this.depthProxies?.forEach(d => (d.visible = on));
+    this.model.traverse(o => {
+      if (!o.isMesh || o.userData.proxy) return;
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) { m.transparent = on; m.opacity = on ? 0.25 + 0.75 * f : 1; m.depthWrite = !on; }
+    });
+  }
   setAccessory(id) {
     this.accId = id;
     if (this.acc) this.acc.parent?.remove(this.acc);

@@ -39,7 +39,7 @@ npm ci          # installe three 0.170.0 et esbuild 0.28.2, versions figées dan
 npm run build   # = esbuild src/main.js --bundle --minify --format=iife --outfile=game.js
 ```
 
-Avec ces versions, le `game.js` reconstruit est identique octet pour octet au `game.js` publié (SHA-256 `bbb2a69dcce63796806928e0b626f874578e818621cbe09e0c8f03a9beffeaeb` pour la version du 18 décembre 2026).
+Avec ces versions, le `game.js` reconstruit est identique octet pour octet au `game.js` publié (SHA-256 `51733b86c5bba5e2ac575d283996b7f5934e5950c267292b38029837bd8fb5e5` pour la version du 18 décembre 2026).
 
 Si un modèle de `assets/models/` change, refaire les modèles de jeu puis les fichiers encodés :
 
@@ -99,6 +99,16 @@ npx wrangler deploy   # en ligne, avec CLOUDFLARE_API_TOKEN dans l'environnement
 ```
 
 Pour tester le duel contre un serveur local, ouvrir le jeu avec `?salle=ws://127.0.0.1:8787`.
+
+Test du protocole des salles, à deux puis trois clients (création, arrivée d'un joueur pendant que l'autre se tait, détection mutuelle, départ, reconnexion, battement de cœur, victoire validée, étoiles du solo) :
+
+```sh
+cd ../serveur
+npx wrangler dev --port 8787 --var DUREE_MIN:0   # DUREE_MIN:0 lève la durée minimale d'une manche pour le test
+node test/salle.test.mjs                          # dans un autre terminal
+```
+
+La salle garde le dernier état de chaque joueur et le donne au nouvel arrivant : l'hôte peut quitter le jeu pour envoyer le code, son adversaire le trouve quand même. Le jeu passe d'abord par ce serveur, même dans Claude, et ne se rabat sur la salle de Claude que si le serveur est injoignable.
 
 ## Origine des assets
 

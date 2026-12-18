@@ -315,7 +315,7 @@ export function createGame(E) {
     if (!NET) return setBonuses(E.takeBonuses?.() || {});
     // duel : chacun choisit un bonus gratuit, les achats du bazar restent pour le solo
     setBonuses({}, true); NET.bonus = null; NET.dirty = true;
-    const g = NET.g;
+    const g = NET.g; NET.bonusG = g;
     E.pickBonus?.(id => {
       if (!NET || NET.g !== g || NET.bonus) return;
       NET.bonus = BONUS_NAMES[id] ? id : 'sac'; NET.dirty = true;
@@ -476,6 +476,7 @@ export function createGame(E) {
   function statusText() {
     const me = S.flags.me, en = S.flags.bot;
     if (S.phase === 'lobby') return NET ? `Salle ${NET.code} : en attente d’un adversaire…` : '';
+    if (NET && NET.away && S.phase !== 'end') return 'Adversaire déconnecté… en attente de son retour';
     if (S.guide && S.phase !== 'end') return GUIDE[Math.min(S.guide.step, 4)];
     if (S.phase === 'plant') return 'Cache ton drapeau : choisis un endroit et plante-le';
     if (S.phase === 'end') return '';
@@ -866,7 +867,7 @@ export function createGame(E) {
     NET.g = g;
     NET.seed = typeof seed === 'number' ? seed : (Math.random() * 1e9) | 0; E.reseed?.(NET.seed); nodeCache.clear();
     S.time = ROUND; S.sudden = false; S.pts = 0; S.lives = LIVES; S.ko = 0; S.inv = 0; NET.oppKo = NET.oppLv = null; ui.lives?.(S.lives); S.decoyUsed = false; S.sonarCd = 0; dropDecoy(myDecoy); myDecoy = null; dropDecoy(enemyDecoy); enemyDecoy = null; NET.trapped = 0;
-    NET.oppBonus = null; S.res = { brique: 0, bois: 0 }; resetZone(); applyBonuses(); NET.win = null; NET.shots = []; NET.seenShot = 0; NET.dirty = true;
+    NET.oppBonus = null; S.res = { brique: 0, bois: 0 }; resetZone(); NET.bonusG = null; NET.lost = null; if (NET.opp) applyBonuses(); NET.win = null; NET.shots = []; NET.seenShot = 0; NET.dirty = true;
     for (const f of Object.values(S.flags)) { f.base = f.at = null; f.carrier = null; f.v = 0; f.w = ''; f.obj.g.visible = false; }
     for (const sh of S.shots) scene.remove(sh.m);
     S.shots.length = 0; S.meStun = 0; S.ammo = AMMO; S.reload = 0; B.stun = 0;
@@ -882,7 +883,8 @@ export function createGame(E) {
       r: NET.role, g: NET.g, sk: normSkin(E.skin?.()), ph: S.phase,
       p: pos.toArray().map(r2), h: r3(player.root.rotation.y), s: r2(E.speed?.() || 0), a: player.air ? 1 : 0, st: S.meStun > 0 || S.inv > 0 ? 1 : 0, lv: S.lives, ko: S.ko,
       sh: NET.shots, f, win: NET.win, sd: NET.seed, sn: NET.sonar || 0, tp: NET.trapped || 0,
-      ac: E.acc?.() || null, bn: NET.bonus || null,
+      ac: E.acc?.() || null, bn: NET.bonus || null, lost: NET.lost || null,
+      ...(E.ident?.() || {}),
       dc: myDecoy ? [...myDecoy.at.toArray().map(r2), myDecoy.id] : null,
       bd: myPieces().map(p => [+p.id.slice(1), p.sp.t, p.sp.x, p.sp.y, p.sp.z, p.sp.r, p.hp]),
     }).catch(() => {});
@@ -906,12 +908,19 @@ export function createGame(E) {
       NET.opp = oppP.peer; NET.oppRole = q.r;
       bot.root.visible = true;
       B.pos.copy(fromArr(q.p)); target.copy(B.pos);
-      toast('Un adversaire est arrivé. Cache ton drapeau !'); sfx('chime');
+      if (NET.away) { NET.away = false; toast('Ton adversaire est revenu.'); sfx('chime'); }
+      else { toast('Un adversaire est arrivé. Cache ton drapeau !'); sfx('chime'); }
       if (S.phase === 'lobby') { S.phase = 'plant'; E.teleport?.(spawnSpot()); }
+      if (NET.bonusG !== NET.g) applyBonuses();
       NET.dirty = true;
     } else if (!q && NET.opp) {
       NET.gone = (NET.gone || 0) + dt;
-      if (NET.gone > 4) { NET.opp = null; NET.gone = 0; bot.root.visible = false; toast('Ton adversaire est parti.'); if (S.phase !== 'end') S.phase = 'lobby'; }
+      if (NET.gone > 4) {
+        NET.opp = null; NET.gone = 0; bot.root.visible = false;
+        // en pleine manche, on garde la partie : il peut revenir (reconnexion, téléphone sorti de veille)
+        if (S.phase === 'plant' || S.phase === 'hunt') { NET.away = true; toast('Ton adversaire s’est déconnecté. La manche reprend s’il revient.'); }
+        else { toast('Ton adversaire est parti.'); if (S.phase !== 'end') S.phase = 'lobby'; }
+      }
     }
     if (q) {
       NET.gone = 0;
@@ -932,7 +941,7 @@ export function createGame(E) {
       if (q.g === NET.g) {
         if (q.f) { adopt(S.flags.me, q.f[NET.role]); adopt(S.flags.bot, q.f[NET.oppRole]); }
         syncRemotePieces(q.bd);
-        if (q.win && q.win === NET.oppRole && S.phase !== 'end') { S.phase = 'end'; ui.end(false); sfx('chime'); }
+        if (q.win && q.win === NET.oppRole && S.phase !== 'end') { S.phase = 'end'; NET.lost = NET.g; NET.dirty = true; ui.end(false); sfx('chime'); }
         // tirs adverses : on les rejoue ici, c'est toi qui juges s'ils te touchent
         if (Array.isArray(q.sh)) for (const sh of q.sh) {
           if (!Array.isArray(sh) || sh.length !== 7 || !(sh[0] > NET.seenShot)) continue;
@@ -970,7 +979,7 @@ export function createGame(E) {
     S.phase = 'lobby';
     S.started = true;
     if (NET.seed != null) { E.reseed?.(NET.seed); nodeCache.clear(); }
-    applyBonuses();
+    setBonuses({}, true); // le bonus se choisit quand l'adversaire arrive
     E.teleport?.(spawnSpot());
   }
 
@@ -1001,6 +1010,8 @@ export function createGame(E) {
       resetRound(NET.g + 1);
     },
     net: () => NET,
+    // page en arrière-plan : la boucle d'animation est arrêtée, mais on continue de détecter l'adversaire et de s'annoncer
+    netTick() { if (NET && S.started) { NET.dirty = true; updateNet(0, performance.now() / 1000); } },
     useSonar, placeDecoy, autoTarget,
     carryMul: () => (S.flags.bot.carrier === 'me' ? 0.85 : 1) * S.speedMul,
     hidden: () => S.hidden,

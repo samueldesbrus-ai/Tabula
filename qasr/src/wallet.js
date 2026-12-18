@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------
 // Points, étoiles, bazar (bonus à usage unique, accessoires) et
-// classement Tabula. Tout est gardé sur l'appareil ; le classement
-// envoie seulement le nombre d'étoiles au serveur de Tabula.
+// classement Tabula. La bourse est gardée sur l'appareil ; le
+// classement, lui, est tenu par le serveur de Tabula.
 // ---------------------------------------------------------------
 export const BONUS = {
   bouclier: { label: 'Bouclier', desc: 'Encaisse un tir à ta place', prix: 60, icon: '🛡️' },
@@ -34,7 +34,7 @@ export const wallet = (() => {
 })();
 
 // identité Tabula (même site : on lit le pseudo et l'avatar du forum)
-function tabulaId() {
+export function tabulaId() {
   try {
     const g = k => JSON.parse(localStorage.getItem('tabula.' + k) || 'null');
     const uid = g('uid'); if (!uid) return null;
@@ -42,9 +42,11 @@ function tabulaId() {
   } catch (e) { return null; }
 }
 const API = 'https://tabula.samuel-desbrus.workers.dev';
+// une victoire en solo : le serveur la compte (au plus une toutes les 90 s, 10 par jour).
+// Les victoires de duel, elles, sont constatées par la salle elle-même.
 export async function sendScore() {
   const id = tabulaId(); if (!id || !id.pseudo) return false;
-  try { await fetch(API + '/api/classement', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jeu: 'qasr', uid: id.uid, pseudo: id.pseudo, avatar: id.avatar, etoiles: wallet.total() }) }); return true; } catch (e) { return false; }
+  try { await fetch(API + '/api/classement', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jeu: 'qasr', uid: id.uid, pseudo: id.pseudo, avatar: id.avatar, solo: 1 }) }); return true; } catch (e) { return false; }
 }
 export async function getBoard() {
   const id = tabulaId();
