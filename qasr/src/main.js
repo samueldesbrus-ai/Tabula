@@ -230,6 +230,8 @@ async function start(hotData) {
   const pos = new THREE.Vector3(0, 0, 5.5);
   let heading_ = Math.PI, speed = 0, vy = 0, grounded = true, sprint = false, airTime = 0;
   let yaw = 0, pitch = 0.3, dist = 4.6, camDist = 4.6, lastLook = -10, camPitch = 0.3, portrait = false, distTouched = false;
+  let sideK = 1; const _t2 = new THREE.Vector3(), _t3 = new THREE.Vector3(), _o = new THREE.Vector3();
+  const PITCH_MIN = -0.95, PITCH_MAX = 1.2; // regard : jusqu'à ~55° vers le haut, ~70° vers le bas
   const target = new THREE.Vector3();
   const ray = new THREE.Raycaster();
   let takeoffY = 0, grabUsed = false;
@@ -403,7 +405,7 @@ async function start(hotData) {
       const k = (e.pointerType === 'mouse' ? 0.0065 : 3.3 / Math.min(innerWidth, 900)) * reg.sens;
       const dx = e.clientX - ll.x, dy = (e.clientY - ll.y) * (reg.invY ? -1 : 1);
       yaw -= dx * k;
-      pitch = clamp(pitch + dy * k * 0.7, -0.25, 1.2);
+      pitch = clamp(pitch + dy * k * 0.7, PITCH_MIN, PITCH_MAX);
       const now = performance.now(), dtm = Math.max(8, now - (ll.t || now));
       lookV = lerp(lookV, (-dx * k) / dtm * 1000, 0.5); lookVp = lerp(lookVp, (dy * k * 0.7) / dtm * 1000, 0.5);
       ll.x = e.clientX; ll.y = e.clientY; ll.t = now;
@@ -466,7 +468,7 @@ async function start(hotData) {
     const tt = v.length() / 30;
     v.y += 0.5 * 7 * tt * tt;
     heading_ = Math.atan2(dir.x, dir.z);
-    if (game.playerShoot(v.normalize(), reg.aim)) { pitch = Math.min(1.2, pitch + 0.015); feel('shot'); }
+    if (game.playerShoot(v.normalize(), reg.aim)) { pitch = Math.min(PITCH_MAX, pitch + 0.015); feel('shot'); }
   }
 
   // jauge d'endurance, près du héros
@@ -1134,7 +1136,7 @@ async function start(hotData) {
 
     // caméra
     if (lookId === null && (lookV || lookVp)) { // inertie après un balayage
-      yaw += lookV * dt; pitch = clamp(pitch + lookVp * dt, -0.25, 1.2); lastLook = t;
+      yaw += lookV * dt; pitch = clamp(pitch + lookVp * dt, PITCH_MIN, PITCH_MAX); lastLook = t;
       const f = Math.exp(-dt * 7); lookV *= f; lookVp *= f; if (Math.abs(lookV) < 0.02) lookV = 0; if (Math.abs(lookVp) < 0.02) lookVp = 0;
     }
     camTargetY = lerp(camTargetY ?? pos.y, pos.y, 1 - Math.exp(-dt * 10));
@@ -1142,45 +1144,46 @@ async function start(hotData) {
     // (un auvent à 2,6 m compte : on cherche un plafond de 2 à 3,6 m au-dessus des pieds)
     let roof = false; for (let hy = 2.0; hy <= 3.6 && !roof; hy += 0.2) roof = world.solidAt(pos.x, pos.y + hy, pos.z);
     indoorK = lerp(indoorK, roof ? 1 : 0, 1 - Math.exp(-dt * 4));
+    // point visé : au-dessus de l'épaule ; s'il frôle un mur ou un poteau, il glisse en douceur vers la tête
     const side = lerp(portrait ? 0.32 : 0.55, 0.42, indoorK);
-    target.set(pos.x + Math.cos(yaw) * side, camTargetY + lerp(1.55, 1.45, indoorK), pos.z - Math.sin(yaw) * side);
-    // le point visé (au-dessus de l'épaule) est trop près d'un poteau ou d'un mur : on vise la tête, toujours libre
-    if (clearance(target) < 0.32) target.set(pos.x, camTargetY + 1.5, pos.z);
+    _t2.set(pos.x + Math.cos(yaw) * side, camTargetY + lerp(1.55, 1.45, indoorK), pos.z - Math.sin(yaw) * side);
+    sideK = lerp(sideK, clearance(_t2) < 0.3 ? 0 : 1, 1 - Math.exp(-dt * 8));
+    target.set(pos.x + Math.cos(yaw) * side * sideK, camTargetY + lerp(1.55, 1.45, indoorK), pos.z - Math.sin(yaw) * side * sideK);
     for (let k = 0; k < 4 && clearance(target) < 0.3; k++) target.y -= 0.15; // plafond juste au-dessus (auvent) : on vise un peu plus bas
-    const dWant = lerp(dist, 2.3, indoorK), pMax = lerp(1.25, 0.3, indoorK);
-    const offAt = pp => new THREE.Vector3(Math.sin(yaw) * Math.cos(pp), Math.sin(pp), Math.cos(yaw) * Math.cos(pp));
-    // la caméra a une épaisseur : cinq rayons (centre et quatre bords), on garde le plus court
-    const camRight = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), camUp = new THREE.Vector3(0, 1, 0), _o = new THREE.Vector3();
-    const clearAt = pp => {
-      const o = offAt(pp); let best = dWant;
-      for (const [a, b] of [[0, 0], [0.24, 0], [-0.24, 0], [0, 0.2], [0, -0.2]]) {
-        _o.copy(target).addScaledVector(camRight, a).addScaledVector(camUp, b);
-        ray.set(_o, o); ray.far = best; const h = ray.intersectObjects(world.occluders, false)[0];
-        best = Math.min(best, h ? h.distance : best, rayHit(_o, o, best));
-      }
-      return best;
-    };
-    // un mur bouche la vue : dehors on passe au-dessus (vue plongeante), dedans on se rapproche
-    const pBase = Math.min(pitch, pMax);
-    let wantPitch = pBase, hd = clearAt(pBase);
-    if (hd < dWant * 0.8 && indoorK < 0.5) {
-      for (let pp = Math.max(pBase, 0.3) + 0.12; pp <= pMax; pp += 0.12) { const d2 = clearAt(pp); if (d2 > hd + 0.3) { hd = d2; wantPitch = pp; } if (d2 >= dWant * 0.8) break; }
+    const dWant = lerp(dist, 2.3, indoorK);
+    // la caméra tourne autour du héros entre ces deux angles ; au-delà, elle s'incline sur place :
+    // le joueur garde toujours la main sur la direction du regard (viser haut, viser bas)
+    const orbitMin = -0.4, orbitMax = lerp(1.2, 0.45, indoorK);
+    const orbit = clamp(pitch, orbitMin, orbitMax);
+    camPitch = lerp(camPitch, orbit, 1 - Math.exp(-dt * 12));
+    const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(camPitch), Math.sin(camPitch), Math.cos(yaw) * Math.cos(camPitch));
+    // bras de caméra : le rayon central et deux rayons de côté (la caméra a une largeur) ; un rayon
+    // qui partirait de l'intérieur d'un mur est ignoré
+    const camRight = _t3.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    let hd = dWant;
+    for (const [a, b2] of [[0, 0], [0.16, 0], [-0.16, 0], [0, 0.14], [0, -0.14]]) {
+      _o.copy(target).addScaledVector(camRight, a); _o.y += b2;
+      if ((a || b2) && clearance(_o) < 0.05) continue;
+      ray.set(_o, off); ray.far = hd; const h = ray.intersectObjects(world.occluders, false)[0];
+      hd = Math.min(hd, h ? h.distance : hd, rayHit(_o, off, hd));
     }
-    camPitch = lerp(camPitch, wantPitch, 1 - Math.exp(-dt * (wantPitch > camPitch ? 5 : 2.5)));
-    const off = offAt(camPitch);
-    hd = Math.min(hd, clearAt(camPitch));
-    // jamais derrière un mur : on s'arrête 25 cm devant l'obstacle, même tout près du héros
-    const want = hd < dWant ? Math.max(0.35, hd - 0.3) : dWant;
+    const want = hd < dWant ? Math.max(0.3, hd - 0.25) : dWant;
     camDist = want < camDist ? want : lerp(camDist, want, 1 - Math.exp(-dt * 3));
-    // garde finale : la caméra ne finit jamais dans un mur, un toit ou un poteau
-    const inside = d => clearance(_o.copy(target).addScaledVector(off, d)) < 0.2;
-    for (let n = 0; n < 16 && camDist > 0.12 && inside(camDist); n++) camDist = Math.max(0.12, camDist - 0.25);
+    // jamais sous le sol (regard vers le haut) ni collée dans un mur, un toit ou un poteau
+    const camAt = d => _o.copy(target).addScaledVector(off, d);
+    for (let n = 0; n < 20 && camDist > 0.15; n++) {
+      const c = camAt(camDist);
+      if (clearance(c) >= 0.2 && c.y >= world.groundAt(c.x, c.z, c.y, 0.3) + 0.25) break;
+      camDist = Math.max(0.15, camDist - 0.2);
+    }
     fillIn.intensity = 1.6 * indoorK; fillIn.position.set(pos.x, pos.y + 2.0, pos.z);
     // héros transparent quand la caméra est collée à lui
     const fade = smooth(0.5, 1.1, camDist);
     if (Math.abs(fade - heroFade) > 0.02 || fadeModel !== player.model) { heroFade = fade; fadeModel = player.model; player.setFade(fade); }
     camera.position.copy(target).addScaledVector(off, camDist);
     camera.lookAt(target);
+    // au-delà des angles d'orbite, la caméra s'incline : on regarde vraiment en haut (ou en bas)
+    if (!intro.on) camera.rotateX(camPitch - pitch);
     // secousse : forte au début, s'éteint vite (moins forte si « réduire les secousses »)
     shake = Math.max(0, shake - realDt * 2.4);
     if (shake > 0 && !intro.on) {
