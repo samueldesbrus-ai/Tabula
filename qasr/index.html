@@ -81,8 +81,17 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 <div id="basket"></div>
 
 <style>
-#stick{position:fixed;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:2px solid rgba(243,226,196,.45);background:rgba(42,26,16,.18);opacity:0;transition:opacity .2s;pointer-events:none}
+#stick{position:fixed;width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;border:2px solid rgba(243,226,196,.45);background:rgba(42,26,16,.18);opacity:.5;transition:opacity .2s;pointer-events:none}
 #stick.on{opacity:1}
+@media (pointer:fine){#stick{display:none}}
+#lookRing{position:fixed;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:2px dashed rgba(243,226,196,.5);opacity:0;transition:opacity .15s;pointer-events:none}
+#lookRing.on{opacity:.8}
+.tuto{position:fixed;pointer-events:none;font:600 13px/1.25 system-ui,sans-serif;color:#f3e2c4;background:rgba(42,26,16,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:7px 11px;border-radius:14px;text-align:center;animation:tutoP 2.4s ease-in-out infinite}
+#tutoMove{left:calc(env(safe-area-inset-left) + 14px);bottom:calc(env(safe-area-inset-bottom) + 270px);max-width:150px}
+#tutoLook{right:calc(env(safe-area-inset-right) + 92px);top:24%;max-width:170px}
+#tutoLook i{display:block;font-style:normal;font-size:20px;animation:swipe 1.6s ease-in-out infinite}
+@keyframes swipe{0%,100%{transform:translateX(-18px)}50%{transform:translateX(18px)}}
+@keyframes tutoP{0%,100%{opacity:.95}50%{opacity:.6}}
 #knob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;background:rgba(243,226,196,.85)}
 #action{position:fixed;right:calc(env(safe-area-inset-right) + 100px);bottom:calc(env(safe-area-inset-bottom) + 30px);display:flex;flex-direction:column;align-items:center;gap:10px}
 #actLabel{padding:7px 14px;border-radius:14px;background:var(--glass);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:15px;max-width:60vw;text-align:center}
@@ -92,6 +101,9 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 #action.muted #actLabel{font-style:italic;opacity:.9}
 </style>
 <div id="stick"><div id="knob"></div></div>
+<div id="lookRing"></div>
+<div class="tuto" id="tutoMove" hidden>Pose le pouce ici pour marcher</div>
+<div class="tuto" id="tutoLook" hidden><i>⟷</i>Glisse n’importe où ailleurs pour tourner la vue</div>
 <style>
 #moves{position:fixed;right:calc(env(safe-area-inset-right) + 18px);bottom:calc(env(safe-area-inset-bottom) + 150px);display:flex;flex-direction:column;gap:12px;align-items:flex-end}
 #moves button{width:62px;height:62px;border-radius:50%;background:rgba(42,26,16,.42);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1.5px solid rgba(243,226,196,.35);display:grid;place-items:center;touch-action:none}
@@ -100,8 +112,10 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 #sitBtn{opacity:.45}#sitBtn.ready{opacity:1}
 #jumpBtn{width:76px!important;height:76px!important}
 </style>
+<div id="buildBar" hidden><div id="buildMat"></div></div>
 <div id="moves">
-  <button id="shootBtn" aria-label="Tirer à la fronde"><svg viewBox="0 0 24 24" fill="none" stroke="#9ff4ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 21V12L3 4M7 12l4-8"/><path d="M3 4c2 3 6 3 8 0"/><circle cx="17" cy="7" r="2.2" fill="#66e6ff" stroke="none"/></svg></button>
+  <button id="shootBtn" aria-label="Tirer"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h12l2-2h3v6h-3l-2-2H9l-1.5 6H4.5L6 11H3z" fill="#2fd6e6" stroke="#0d3a46" stroke-width="1.3"/><circle cx="21" cy="10" r="1.6" fill="#7dffcf"/><path d="M8 9V7.5h4V9" stroke="#ffc94a" stroke-width="1.6"/></svg></button>
+  <button id="buildBtn" aria-label="Construire"><svg viewBox="0 0 24 24" fill="#e9b47a" stroke="#5a3418" stroke-width="1.1" stroke-linejoin="round"><rect x="3" y="14" width="8" height="5"/><rect x="13" y="14" width="8" height="5"/><rect x="7" y="8" width="10" height="5"/></svg><b id="matCount">0</b></button>
   <button id="sitBtn" aria-label="S’asseoir"><svg viewBox="0 0 24 24" fill="none" stroke="#f3e2c4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="4.5" r="2"/><path d="M10 7v6h6l2 6"/><path d="M10 10H6v9"/><path d="M5 19h14"/></svg></button>
   <button id="runBtn" aria-label="Courir"><svg viewBox="0 0 24 24" fill="none" stroke="#f3e2c4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="4" r="2"/><path d="M6 21l4-6 3 2 2-5"/><path d="M8 10l3-3 4 1 3 4"/><path d="M15 12l-2 5"/></svg></button>
   <button id="jumpBtn" aria-label="Sauter"><svg viewBox="0 0 24 24" fill="none" stroke="#f3e2c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg></button>
@@ -156,11 +170,21 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 body.intro>*:not(#intro):not(canvas):not(script){visibility:hidden}
 #enter{min-height:52px;padding:0 34px;border-radius:26px;background:#f3e2c4;color:var(--ink);font-weight:600;font-size:17px;box-shadow:0 10px 30px rgba(40,20,5,.35)}
 #hint{display:block;margin-top:18px;font-size:13px;opacity:.85}
+@media (orientation:portrait){#action{right:calc(env(safe-area-inset-right) + 14px);bottom:calc(env(safe-area-inset-bottom) + 22px);flex-direction:row;align-items:center}#moves{bottom:calc(env(safe-area-inset-bottom) + 128px)}}
+#buildBtn{position:relative}#buildBtn b{position:absolute;right:-4px;top:-4px;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:#f3e2c4;color:#2a1a10;font:700 12px/22px system-ui,sans-serif}
+#buildBtn.on{background:rgba(233,180,122,.9);border-color:#ffe0b0}
+#buildBar{position:fixed;left:calc(env(safe-area-inset-left) + 10px);top:calc(env(safe-area-inset-top) + 138px);display:flex;flex-direction:column;gap:7px;align-items:flex-start}
+#buildBar button{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 12px 0 8px;border-radius:23px;background:rgba(42,26,16,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1.5px solid rgba(243,226,196,.3);font-size:14px}
+#buildBar button i{font-style:normal;font-size:20px;width:26px;text-align:center}
+#buildBar button small{opacity:.8;font-size:12px}
+#buildBar button.on{background:rgba(233,180,122,.92);color:#2a1a10;border-color:#ffe0b0}
+#buildBar button.poor{opacity:.5}
+#buildMat{font:600 14px system-ui,sans-serif;padding:4px 10px;border-radius:12px;background:rgba(42,26,16,.5)}
 </style>
 <div id="intro">
   <div class="itop">
     <h1>Qasr</h1>
-    <p>Cache ton drapeau dans la ville fortifiée. Trouve celui du rival, vole-le et rapporte-le au tien. Ta fronde à cristal étourdit.</p>
+    <p>Cache ton drapeau dans la ville fortifiée. Trouve celui du rival, vole-le et rapporte-le au tien. Ton pistolet à rayons étourdit. Ramasse des briques pour bâtir murs, rampes et meurtrières.</p>
   </div>
   <div class="ibot">
     <div id="skinName"></div>
