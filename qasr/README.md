@@ -11,10 +11,12 @@ Version publiée : <https://samueldesbrus-ai.github.io/tabula/qasr/>
 | `index.html` | Page du jeu : interface, styles, chargement de `game.js`. C'est aussi une source (non minifiée). |
 | `game.js` | Bundle publié : Three.js et le jeu, minifiés. **Généré**, ne pas modifier à la main. |
 | `src/` | Sources lisibles du jeu (modules ES). |
-| `hero-data.js`, `outfit-*.js`, `gun-data.js` | Modèles encodés en base64, chargés par le jeu publié. **Générés** depuis `assets/models/`. |
-| `assets/models/` | Modèles d'origine en fichiers séparés : 4 tenues (`.glb`), animations (`anims.glb`), pistolet (`gun.obj`). |
+| `models/*.glb` | Modèles chargés par le jeu : 4 tenues et les animations, allégés. **Générés** depuis `assets/models/` par `tools/slim.mjs`. |
+| `hero-data.js`, `outfit-*.js`, `gun-data.js` | Les mêmes modèles encodés en base64 : repli si un `.glb` ne se charge pas, et seule forme servie dans l'artefact Claude (qui ne sert pas les `.glb`). **Générés** par `tools/pack.mjs`. |
+| `assets/models/` | Modèles d'origine en pleine qualité : 4 tenues (`.glb`), animations (`anims.glb`), pistolet (`gun.obj`). |
 | `tex/`, `skins/` | Textures du décor et coloris des tenues (`.webp`), chargées telles quelles par le jeu. |
-| `tools/pack.mjs` | Régénère les fichiers encodés depuis `assets/models/`. |
+| `tools/slim.mjs` | Allège les modèles d'origine en modèles de jeu (`models/`). |
+| `tools/pack.mjs` | Régénère les fichiers encodés depuis `models/` (et le pistolet depuis `assets/models/gun.obj`). |
 | `tools/test_chargement.py` | Test : ouvre le jeu, clique « Entrer », vérifie qu'une partie solo démarre. |
 | `tools/historique/` | Scripts qui ont servi à fabriquer les modèles (voir plus bas). |
 
@@ -37,13 +39,17 @@ npm ci          # installe three 0.170.0 et esbuild 0.28.2, versions figées dan
 npm run build   # = esbuild src/main.js --bundle --minify --format=iife --outfile=game.js
 ```
 
-Avec ces versions, le `game.js` reconstruit est identique octet pour octet au `game.js` publié (SHA-256 `342d86942f1bac953425389c2bd7bee68fde9dd801fdfc4c00a5b468659f7af7` pour la version du 18 décembre 2026).
+Avec ces versions, le `game.js` reconstruit est identique octet pour octet au `game.js` publié (SHA-256 `bbb2a69dcce63796806928e0b626f874578e818621cbe09e0c8f03a9beffeaeb` pour la version du 18 décembre 2026).
 
-Si un modèle de `assets/models/` change, régénérer les fichiers encodés :
+Si un modèle de `assets/models/` change, refaire les modèles de jeu puis les fichiers encodés :
 
 ```sh
-npm run pack    # = node tools/pack.mjs
+npm install --no-save @gltf-transform/core@4.5.1 @gltf-transform/extensions@4.5.1 @gltf-transform/functions@4.5.1 meshoptimizer@1.2.0 sharp@0.35.6
+node tools/slim.mjs   # assets/models/*.glb -> models/*.glb (maillages à 55 %, textures 512 px, meshopt)
+npm run pack          # models/*.glb -> hero-data.js, outfit-*.js ; assets/models/gun.obj -> gun-data.js
 ```
+
+Avec ces versions, les deux étapes redonnent à l'identique les fichiers publiés.
 
 Pour vérifier qu'une partie démarre (nécessite `pip install playwright && playwright install chromium`) :
 

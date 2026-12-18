@@ -26,6 +26,18 @@ export function makeLoader() {
   return l;
 }
 export const decode = b64;
+// modèles : fichiers .glb binaires (plus légers) ; repli sur les anciens scripts si le fichier ne se charge pas
+async function fetchBin(url) { const r = await fetch(url); if (!r.ok) throw new Error(url + ' ' + r.status); return r.arrayBuffer(); }
+export async function loadModel(key) {
+  try {
+    if (window.claude) throw new Error('artefact'); // dans Claude, seuls les scripts sont servis
+    return await fetchBin('models/' + key + '.glb');
+  } catch (e) {
+    if (key === 'anims') { await loadScript('hero-data.js', '__HERO_GLB'); return b64(window.__HERO_ANIMS); }
+    if (key === 'Male_Ranger') { await loadScript('hero-data.js', '__HERO_GLB'); return b64(window.__HERO_GLB); }
+    await loadScript('outfit-' + key + '.js', '__OUTFIT_' + key); return b64(window['__OUTFIT_' + key]);
+  }
+}
 
 // ---------- garde-robe : 4 tenues, coloris d'origine + rétro-SF ----------
 export const OUTFITS = [
@@ -46,10 +58,7 @@ export function normSkin(sk) {
 const outfitCache = {}, texCache = {};
 function outfitScene(key) {
   if (!outfitCache[key]) outfitCache[key] = (async () => {
-    let data;
-    if (key === 'Male_Ranger') { await loadScript('hero-data.js', '__HERO_GLB'); data = window.__HERO_GLB; }
-    else { await loadScript('outfit-' + key + '.js', '__OUTFIT_' + key); data = window['__OUTFIT_' + key]; }
-    const g = await makeLoader().parseAsync(b64(data), '');
+    const g = await makeLoader().parseAsync(await loadModel(key), '');
     return g.scene;
   })();
   return outfitCache[key];
@@ -142,8 +151,7 @@ function makeAccessory(id) {
 
 export class Hero {
   static async load(url, sk) {
-    await loadScript(url, '__HERO_GLB');
-    const anims = await makeLoader().parseAsync(b64(window.__HERO_ANIMS), '');
+    const anims = await makeLoader().parseAsync(await loadModel('anims'), '');
     Hero.clips = anims.animations;
     return new Hero(await skinModel(sk), Hero.clips);
   }

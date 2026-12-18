@@ -3,6 +3,7 @@ import { clamp, lerp, smooth, rng } from './util.js';
 import { cellKind, levelAt, stairDirOf, terrainH, zoneOf, C, STEP, RC } from './city.js';
 import { Hero, OUTFITS, COLORS, normSkin } from './hero.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { createBuilder, aimSpec, worldBoxes, PIECES, ORDER, BW, RES, costText, canPay } from './build.js';
 
 // ---------------------------------------------------------------
@@ -268,6 +269,7 @@ export function createGame(E) {
     if (who === 'me') {
       S.lives--; sfx('wood'); player.flash(0.12);
       E.feel?.('hurt', from ? Math.atan2(from.x - pos.x, from.z - pos.z) : null);
+      setTimeout(() => E.tip?.('roll', 'La roulade ⟳ te rend intouchable un court instant : roule quand le rival tire.'), 3800);
       if (S.lives > 0) { S.meStun = 0.5; player.gesture(0.5, 'reach'); toast(S.lives === 1 ? 'Touché ! Plus qu’une vie.' : `Touché ! Encore ${S.lives} vies.`); }
       else {
         S.ko++; drop('me'); S.lives = LIVES; S.inv = 2.5; S.meStun = 1.2;
@@ -293,6 +295,7 @@ export function createGame(E) {
     if (S.phase === 'end') return;
     if (NET && win) { NET.win = NET.role; NET.dirty = true; }
     S.phase = 'end';
+    if (S.guide) { S.guide.step = 5; E.guideDone?.(); ui.end(win, 0, true); sfx('chime'); E.tension?.(false); return; }
     if (win) addPts(60, false);
     else addPts(10, false);
     E.onEnd?.(win, S.pts);
@@ -333,9 +336,9 @@ export function createGame(E) {
       if (!ghostOk) return { label: 'Pas de place ici', act: () => {} };
       return { label: `Poser : ${P.label} (${costText(P.cost)})`, act: () => placeMine() };
     }
-    if (S.phase === 'plant') return { label: 'Planter mon drapeau ici', act: () => { plant('me', pos.clone()); S.phase = 'hunt'; } };
+    if (S.phase === 'plant') return { label: 'Planter mon drapeau ici', act: () => { plant('me', pos.clone()); S.phase = 'hunt'; S.huntT = 0; if (S.guide) S.guide.step = 1; } };
     if (enemyDecoy && enemyDecoy.at.distanceTo(pos) < 1.6) return { label: 'Voler le drapeau rouge', act: () => { NET.trapped = enemyDecoy.id; NET.dirty = true; puff(enemyDecoy.at.clone().add(new THREE.Vector3(0, 1.2, 0)), '#ffe14a'); dropDecoy(enemyDecoy); enemyDecoy = null; sfx('crumble'); toast('C’était un leurre !'); trapStun(); } };
-    if (!en.carrier && en.at && en.at.distanceTo(pos) < 1.6) return { label: 'Voler le drapeau rouge', act: () => { en.carrier = 'me'; bump(en); sfx('alarm'); addPts(25); toast('Tu as le drapeau ! Rapporte-le à ton drapeau — tout le monde te voit.'); } };
+    if (!en.carrier && en.at && en.at.distanceTo(pos) < 1.6) return { label: 'Voler le drapeau rouge', act: () => { en.carrier = 'me'; bump(en); sfx('alarm'); if (!S.guide) addPts(25); if (S.guide) S.guide.step = 4; toast('Tu as le drapeau ! Rapporte-le à ton drapeau — tout le monde te voit.'); } };
     if (!me.carrier && me.at && me.base && me.at.distanceTo(me.base) > 0.5 && me.at.distanceTo(pos) < 1.6) return { label: 'Remettre mon drapeau en place', act: () => { me.at = me.base.clone(); bump(me); sfx('chime'); } };
     return null;
   }
@@ -473,6 +476,7 @@ export function createGame(E) {
   function statusText() {
     const me = S.flags.me, en = S.flags.bot;
     if (S.phase === 'lobby') return NET ? `Salle ${NET.code} : en attente d’un adversaire…` : '';
+    if (S.guide && S.phase !== 'end') return GUIDE[Math.min(S.guide.step, 4)];
     if (S.phase === 'plant') return 'Cache ton drapeau : choisis un endroit et plante-le';
     if (S.phase === 'end') return '';
     if (S.meStun > 0) return 'Étourdi…';
@@ -488,6 +492,16 @@ export function createGame(E) {
   function updateBot(dt, t) {
     const me = S.flags.me, en = S.flags.bot;
     let vx = 0, vz = 0, want = 0;
+    if (S.guide) {
+      if (B.stun > 0) B.stun -= dt;
+      const look = Math.atan2(pos.x - B.pos.x, pos.z - B.pos.z), df = Math.atan2(Math.sin(look - B.heading), Math.cos(look - B.heading));
+      if (!(B.stun > 0)) B.heading += df * (1 - Math.exp(-dt * 4));
+      actorMove(B, 0, 0, dt);
+      bot.root.position.copy(B.pos); bot.root.rotation.y = B.heading; bot.air = false;
+      bot.update(dt, 0, t);
+      if (B.stun > 0 && bot.one == null) bot.gesture(2, 'fix');
+      return;
+    }
     if (B.stun > 0) { B.stun -= dt; }
     else if (S.phase !== 'end') {
       B.think -= dt; B.cd -= dt; B.repath -= dt;
@@ -594,17 +608,16 @@ export function createGame(E) {
   const plankMat = new THREE.MeshStandardMaterial({ color: '#8a5a34', roughness: 0.9 });
   const ringMat = { brique: new THREE.MeshBasicMaterial({ color: '#ffb27a', transparent: true, opacity: 0.45, depthWrite: false }), bois: new THREE.MeshBasicMaterial({ color: '#c8ff8a', transparent: true, opacity: 0.45, depthWrite: false }) };
   const piles = [];
+  // un tas = un seul maillage (briques ou planches fusionnées) + son anneau
+  const pileGeos = {
+    brique: mergeGeometries(Array.from({ length: 7 }, (_, k) => pileGeo.clone().rotateY((k % 2) * 0.12).translate(((k % 3) - 1) * 0.36, 0.08 + Math.floor(k / 3) * 0.16, (k % 2) * 0.05))),
+    bois: mergeGeometries(Array.from({ length: 6 }, (_, k) => new THREE.BoxGeometry(1.3, 0.07, 0.2).rotateY((k % 2) * 0.25).translate((k % 2) * 0.1, 0.04 + Math.floor(k / 2) * 0.08, ((k % 3) - 1) * 0.22))),
+  };
+  const ringGeo = new THREE.RingGeometry(0.75, 0.85, 24).rotateX(-Math.PI / 2);
   function makePile(at, kind, n) {
     const g = new THREE.Group();
-    if (kind === 'brique') for (let k = 0; k < 7; k++) {
-      const b = new THREE.Mesh(pileGeo, pileMat);
-      b.position.set(((k % 3) - 1) * 0.36, 0.08 + Math.floor(k / 3) * 0.16, (k % 2) * 0.05);
-      b.rotation.y = (k % 2) * 0.12; b.castShadow = true; g.add(b);
-    } else for (let k = 0; k < 6; k++) {
-      const pl = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.07, 0.2), plankMat);
-      pl.position.set((k % 2) * 0.1, 0.04 + Math.floor(k / 2) * 0.08, ((k % 3) - 1) * 0.22); pl.rotation.y = (k % 2) * 0.25; pl.castShadow = true; g.add(pl);
-    }
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.85, 24).rotateX(-Math.PI / 2), ringMat[kind]); ring.position.y = 0.03; g.add(ring);
+    const body = new THREE.Mesh(pileGeos[kind], kind === 'brique' ? pileMat : plankMat); body.castShadow = true; g.add(body);
+    const ring = new THREE.Mesh(ringGeo, ringMat[kind]); ring.position.y = 0.03; g.add(ring);
     g.position.copy(at); g.rotation.y = Math.random() * 6;
     scene.add(g);
     piles.push({ g, at: at.clone(), kind, n, ring });
@@ -625,6 +638,7 @@ export function createGame(E) {
       const d = Math.hypot(pl.at.x - pos.x, pl.at.z - pos.z);
       if (d < 1.3 && Math.abs(pl.at.y - pos.y) < 1.2 && S.meStun <= 0) {
         S.res[pl.kind] = Math.min(40, S.res[pl.kind] + pl.n); sfx('pick');
+        setTimeout(() => E.tip?.('build', 'Avec des briques et du bois, touche 🧱 pour bâtir des murs autour de ton drapeau.'), 3800);
         toast(`+${pl.n} ${pl.kind === 'brique' ? 'briques' : 'bois'} ${RES[pl.kind]}  (${S.res.brique}🧱 · ${S.res.bois}🪵)`);
         scene.remove(pl.g); piles.splice(i, 1);
       } else if (d > 80) { scene.remove(pl.g); piles.splice(i, 1); }
@@ -720,7 +734,27 @@ export function createGame(E) {
     let hid = false;
     if ((E.speed?.() || 0) < 1.2) for (const c of world.chunks.values()) { for (const hp of c.props) if (hp.type === 'hide' && Math.hypot(hp.x - pos.x, hp.z - pos.z) < hp.r && Math.abs(hp.y - pos.y) < 1) { hid = true; break; } if (hid) break; }
     if (hid !== S.hidden) { S.hidden = hid; if (hid) toast('Caché derrière le rideau. Ne bouge plus…'); }
-    updateZone(live);
+    if (S.guide) updateGuide(); else updateZone(live);
+    if (live && S.phase === 'hunt' && !S.guide) {
+      S.huntT = (S.huntT || 0) + dt;
+      if (S.huntT > 25) E.tip?.('decoy', 'Le leurre 🚩 pose un faux drapeau : le rival qui le vole est étourdi.');
+      if (S.huntT > 70 && !S.flags.bot.carrier) E.tip?.('sonar', 'Le sonar 📡 montre le rival pendant 3 secondes.');
+    }
+  }
+  // ---------- partie guidée ----------
+  const GUIDE = [
+    'Étape 1/5 · Plante ton drapeau : touche le bouton main ✋',
+    'Étape 2/5 · Suis la flèche rouge jusqu’au drapeau du rival',
+    'Étape 3/5 · Le rival garde son drapeau : touche-le avec le pistolet',
+    'Étape 4/5 · Vole le drapeau rouge : bouton main ✋',
+    'Étape 5/5 · Rapporte-le à ton drapeau : suis la flèche bleue',
+  ];
+  function updateGuide() {
+    const G = S.guide, en = S.flags.bot;
+    if (G.step === 1 && pos.distanceTo(en.at) < 13) { G.step = 2; sfx('chime'); }
+    if (G.step === 2 && B.stun > 0) { G.step = 3; B.stun = 999; sfx('chime'); }
+    const show = G.step === 1 || G.step === 2;
+    if (show) { const d = Math.hypot(en.at.x - pos.x, en.at.z - pos.z); ui.zone?.(true, d > 2 ? Math.atan2(en.at.x - pos.x, en.at.z - pos.z) : null, d); } else ui.zone?.(false);
   }
 
   // ---------- zone-indice : à mi-partie, un cercle qui se resserre autour du drapeau adverse ----------
@@ -943,9 +977,20 @@ export function createGame(E) {
   return {
     S, B, bot,
     update, playerAction, playerShoot, playerStep,
-    start(level, net) {
+    start(level, net, opts = {}) {
       if (net) return startNet(net);
       LV = LEVELS[level] ?? LEVELS[1]; S.started = true; soloRivalSkin();
+      if (opts.guide) {
+        // partie guidée : le rival attend près de son drapeau, à une vingtaine de mètres
+        S.guide = { step: 0 };
+        E.reseed?.((Math.random() * 1e9) | 0); nodeCache.clear();
+        const spot = randomStreet(R, pos.x, pos.z, 16, 24) || pos.clone().add(new THREE.Vector3(0, 0, -18));
+        spot.y = world.groundAt(spot.x, spot.z, spot.y + 1, 1);
+        plant('bot', spot);
+        B.pos.copy(spot).add(new THREE.Vector3(1.4, 0, 0.6)); B.state = 'guide'; B.path = null;
+        resetZone(); setBonuses({}, true);
+        return;
+      }
       E.reseed?.((Math.random() * 1e9) | 0); nodeCache.clear();
       B.pos.copy(randomStreet(R, 0, 0, 30, 40) || new THREE.Vector3(30, 0, 0)); B.state = 'plant';
       hidePlan.copy(randomStreet(R, B.pos.x, B.pos.z, 8, 26) || B.pos); goTo(hidePlan);
@@ -964,6 +1009,7 @@ export function createGame(E) {
     buildState: () => ({ on: S.build.on, sel: S.build.sel, res: S.res }),
     pieces: () => [...builder.pieces.values()].map(p => ({ ...p.sp, hp: p.hp, mine: p.mine })),
     stunned: () => S.meStun > 0,
+    guide: () => S.guide,
     lives: () => S.lives,
     testHit: () => stun('me'),
     setTime: v => { S.time = v; },

@@ -129,7 +129,6 @@ async function start(hotData) {
 
   // ---------- ressources ----------
   let player;
-  await loadScript('hero-data.js', '__HERO_GLB');
   let skin = normSkin(null);
   try { skin = normSkin(JSON.parse(localStorage.getItem('qasr.skin') || 'null')); } catch (e) {}
   player = await Hero.load('hero-data.js', skin);
@@ -191,6 +190,16 @@ async function start(hotData) {
   const saveReg = () => { try { localStorage.setItem('qasr.reglages', JSON.stringify(reg)); } catch (e) {} setVolume(reg.vol); };
   setVolume(reg.vol);
 
+  // ---------- astuces : chacune s'affiche une seule fois, au bon moment ----------
+  let aides = {};
+  try { aides = JSON.parse(localStorage.getItem('qasr.aides') || '{}'); } catch (e) {}
+  const TIPS = !TEST || new URLSearchParams(location.search).has('tips');
+  function tip(id, text) {
+    if (aides[id] || !TIPS || game?.guide?.()) return;
+    aides[id] = 1; try { localStorage.setItem('qasr.aides', JSON.stringify(aides)); } catch (e) {}
+    toast('💡 ' + text, 6.5);
+  }
+
   // ---------- sensations : arrêt sur image, secousses, vibrations ----------
   let freeze = 0, shake = 0;
   const vib = ms => { if (reg.vib && navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} };
@@ -230,6 +239,8 @@ async function start(hotData) {
     camYaw: () => yaw,
     touch,
     feel: (k, a) => feel(k, a),
+    tip: (id, text) => tip(id, text),
+    guideDone: () => { try { localStorage.setItem('qasr.guide', '1'); } catch (e) {} },
     autoAim: () => reg.aim === 'forte',
     pickBonus: cb => pickBonus(cb),
     skin: () => skin,
@@ -262,7 +273,14 @@ async function start(hotData) {
         $('needle').style.transform = `rotate(${(-(ang - yaw - Math.PI) * 180) / Math.PI}deg)`;
         $('cdist').textContent = Math.round(d) + ' m';
       },
-      end: (win, pts) => {
+      end: (win, pts, guide) => {
+        if (guide) {
+          $('endTitle').textContent = 'Bravo !'; $('endPts').textContent = '';
+          $('endText').textContent = 'Tu connais l’essentiel. Le vrai rival se cache, te cherche et tire : à toi de jouer.';
+          $('again').textContent = 'Jouer contre le rival'; $('endScreen').hidden = false;
+          try { sessionStorage.setItem('qasr.mode', 'solo'); } catch (e) {}
+          return;
+        }
         $('endTitle').textContent = win ? 'Victoire' : 'Défaite';
         setTimeout(() => { $('endPts').textContent = `+${pts || 0} points${win ? ' · +1 ★' : ''} — total ${wallet.get().pts} points, ${wallet.get().etoiles} ★`; }, 50);
         $('endText').textContent = win ? 'Tu as rapporté le drapeau rouge à ton camp.' : 'Le rival a emporté ton drapeau jusqu’au sien.';
@@ -318,6 +336,7 @@ async function start(hotData) {
 
   const DUEL = true; // Qasr est devenu un jeu de duel : les quêtes du village sont rangées
   $('basket').hidden = true; $('journalBtn').hidden = true;
+  if (DUEL) world.mergeScenery();
 
   // ---------- entrées ----------
   const input = { x: 0, y: 0 }, keys = new Set();
@@ -432,11 +451,12 @@ async function start(hotData) {
 
   // ---------- interface ----------
   let toastTimer = 0;
-  function toast(msg) {
+  function toast(msg, dur = 3.6) {
     const t = $('toast');
+    if (toastTimer > 4 && t.textContent.startsWith('💡') && !msg.startsWith('💡')) return; // une astuce reste lisible
     t.textContent = msg;
     t.classList.add('show');
-    toastTimer = 3.6;
+    toastTimer = dur;
   }
   function renderJournal() {
     const lit = state.lamps.filter(Boolean).length;
@@ -589,15 +609,67 @@ async function start(hotData) {
     } catch (e) { $('pBody').innerHTML = '<p>Classement indisponible ici. Ouvre Qasr depuis Tabula pour le voir.</p>'; }
   });
 
+  // ---------- menu : pause, réglages, aide ----------
+  let paused = false;
+  const HOW = [
+    ['🚩', 'Cache ton drapeau', 'Au début de la manche, plante-le où tu veux : rue, toit, maison, désert. Il s’illumine de temps en temps, alors choisis bien.'],
+    ['🔎', 'Trouve celui du rival', 'Guette ses lueurs, écoute ses pas, lance le sonar 📡. À mi-partie, un cercle rouge entoure son drapeau et se resserre.'],
+    ['✋', 'Vole-le, rapporte-le', 'Touche-le pour le prendre, puis ramène-le jusqu’à ton drapeau. Pendant ce temps, tout le monde te voit : file !'],
+    ['🔫', 'Défends-toi', 'Trois touches et tu repars de chez toi en lâchant le drapeau. Bâtis des murs 🧱, pose un leurre 🚩, roule pour esquiver, cache-toi derrière un rideau.'],
+  ];
+  function openHow(back) {
+    let h = '';
+    for (const [i, t, d] of HOW) h += `<div class="how"><i>${i}</i><div><b>${t}</b><small>${d}</small></div></div>`;
+    if (back) h += '<div class="mrow"><button class="mbtn" id="mBack">Retour</button></div>';
+    panel('Comment jouer', h, back ? () => { paused = false; } : null);
+    $('mBack')?.addEventListener('click', openMenu);
+  }
+  function openMenu() {
+    const net = game.net();
+    paused = !net; // en duel, la partie continue
+    const seg = (k, v, l) => `<button data-set="${k}" data-v="${v}" class="${reg[k] === v ? 'on' : ''}">${l}</button>`;
+    let h = `<p style="margin:0 0 8px;opacity:.8;font-size:13px">${net ? 'Le duel continue pendant que tu règles.' : 'Partie en pause.'}</p>
+      <div class="mrow"><button class="mbtn big" id="mResume">Reprendre</button></div>
+      <div class="sect">Réglages</div>
+      <label class="set"><span>Sensibilité de la vue</span><input type="range" id="sSens" min="0.5" max="2" step="0.1" value="${reg.sens}"></label>
+      <label class="set"><span>Inverser haut / bas</span><input type="checkbox" id="sInv" ${reg.invY ? 'checked' : ''}></label>
+      <label class="set"><span>Volume</span><input type="range" id="sVol" min="0" max="1" step="0.05" value="${reg.vol}"></label>
+      <label class="set"><span>Réduire les secousses</span><input type="checkbox" id="sCalm" ${reg.calm ? 'checked' : ''}></label>
+      <label class="set"><span>Vibrations</span><input type="checkbox" id="sVib" ${reg.vib ? 'checked' : ''}></label>
+      <div class="set"><span>Aide à la visée</span><div class="seg">${seg('aim', 'aucune', 'Aucune')}${seg('aim', 'douce', 'Douce')}${seg('aim', 'forte', 'Forte')}</div></div>
+      <small class="note">Forte : un appui sur Tirer vise tout seul le rival visible.</small>
+      <div class="sect">Aide</div>
+      <div class="mrow"><button class="mbtn" id="mHow">Comment jouer</button><button class="mbtn" id="mTips">Revoir les astuces</button></div>
+      <div class="mrow"><button class="mbtn" id="mGuide">Partie guidée</button><button class="mbtn warn" id="mQuit">Quitter la partie</button></div>`;
+    panel('Menu', h, () => { paused = false; });
+    const on = (id, ev, f) => $(id).addEventListener(ev, f);
+    on('mResume', 'click', closePanel);
+    on('sSens', 'input', e => { reg.sens = +e.target.value; saveReg(); });
+    on('sVol', 'input', e => { reg.vol = +e.target.value; saveReg(); });
+    on('sInv', 'change', e => { reg.invY = e.target.checked; saveReg(); });
+    on('sCalm', 'change', e => { reg.calm = e.target.checked; saveReg(); });
+    on('sVib', 'change', e => { reg.vib = e.target.checked; saveReg(); if (reg.vib) vib(30); });
+    $('pBody').querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => { reg[b.dataset.set] = b.dataset.v; saveReg(); $('pBody').querySelectorAll(`[data-set="${b.dataset.set}"]`).forEach(x => x.classList.toggle('on', x === b)); }));
+    on('mHow', 'click', () => openHow(true));
+    on('mTips', 'click', () => { aides = {}; tuto.move = tuto.look = false; try { localStorage.removeItem('qasr.aides'); localStorage.removeItem('qasr.tuto'); } catch (e) {} showTuto(); toast('Les astuces reviendront au bon moment.'); });
+    on('mGuide', 'click', () => { try { sessionStorage.setItem('qasr.mode', 'guide'); } catch (e) {} location.reload(); });
+    on('mQuit', 'click', () => { const b = $('mQuit'); if (b.dataset.armed) location.reload(); else { b.dataset.armed = '1'; b.textContent = 'Toucher encore'; } });
+  }
+  $('menuBtn').addEventListener('click', () => { initAudio(); openMenu(); });
+  addEventListener('keydown', e => { if (e.code === 'Escape' && !intro.on) { if ($('panel').hidden) openMenu(); else closePanel(); } });
+
   // ---------- modes : solo ou duel en ligne ----------
   let mode = 'solo';
   const setMode = m => {
     mode = m;
     document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
-    $('levels').hidden = m !== 'solo'; $('enter').hidden = m !== 'solo'; $('netbox').hidden = m !== 'net';
+    $('levels').hidden = m !== 'solo'; $('enter').hidden = m === 'net'; $('netbox').hidden = m !== 'net';
+    $('enter').textContent = m === 'guide' ? 'Commencer (2 min)' : 'Entrer';
   };
   document.querySelectorAll('#modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.m)));
-  setMode('solo');
+  let firstMode = 'solo';
+  try { firstMode = sessionStorage.getItem('qasr.mode') || (localStorage.getItem('qasr.guide') ? 'solo' : 'guide'); sessionStorage.removeItem('qasr.mode'); } catch (e) {}
+  setMode(firstMode);
   const go = () => {
     initAudio();
     intro.on = false;
@@ -605,7 +677,7 @@ async function start(hotData) {
     $('intro').classList.add('gone');
     setTimeout(() => ($('intro').hidden = true), 900);
   };
-  $('enter').addEventListener('click', () => { game.start(level); go(); });
+  $('enter').addEventListener('click', () => { if (mode === 'guide') game.start(0, null, { guide: true }); else game.start(level); go(); $('menuBtn').hidden = false; });
 
   let room = null, roomTried = false;
   const netMsg = t => ($('netmsg').textContent = t);
@@ -625,7 +697,7 @@ async function start(hotData) {
       const r = await room.join('qasr-' + code.toLowerCase());
       try { sessionStorage.setItem('qasr.room', JSON.stringify({ code, role })); } catch (e) {}
       game.start(level, { r, role, code });
-      go();
+      go(); $('menuBtn').hidden = false;
       toast(role === 'a' ? `Salle ${code} créée. Donne ce code à ton adversaire.` : `Tu as rejoint la salle ${code}.`);
     } catch (e) {
       netBtns(true); netMsg(e?.code === 'pleine' ? 'Cette salle est pleine.' : 'Impossible de joindre le serveur de salles. Vérifie ta connexion et réessaie.');
@@ -774,7 +846,7 @@ async function start(hotData) {
     if (jumpQueued) {
       jumpQueued = false;
       if (player.sitting) { player.sitting = false; seatT = null; }
-      else if (grounded && !ctx.busy && !game.stunned()) { vy = 6.6; grounded = false; player.jump(); sfx('step', 1.6); }
+      else if (grounded && !ctx.busy && !game.stunned()) { vy = 6.6; grounded = false; player.jump(); sfx('step', 1.6); if (aides.grab === undefined && ctx.time > 20) setTimeout(() => tip('grab', 'Saute deux fois devant un muret pour t’y agripper et grimper.'), 900); }
       else if (!grounded && !climb && !grabUsed) { grabUsed = true; tryGrab(); }
     }
     if (climb) {
@@ -794,6 +866,7 @@ async function start(hotData) {
     const glide = !grounded && !climb && jumpHeld && vy < 0 && airTime > 0.25 && !game.stunned();
     if (glide) { vy = Math.max(vy, -2.3); if (mag <= 0.1) { pos.x += Math.sin(heading_) * 3.5 * dt; pos.z += Math.cos(heading_) * 3.5 * dt; } }
     if (glide !== gliding) { gliding = glide; glider.visible = glide; if (glide) sfx('roll', 0.6); }
+    if (!grounded && !climb && airTime > 0.75 && !gliding && aides.grab) tip('plane', 'Maintiens Saut en l’air pour planer avec ton drap.');
     if (gliding) { glider.position.copy(pos).add(new THREE.Vector3(0, 2.25, 0)); glider.rotation.y = heading_; glider.children[0].rotation.z = Math.sin(t * 8) * 0.04; }
     // coincé dans un volume (chute à travers un toit, bord de chunk…) : on remonte sur le dessus
     if (!climb && world.blockedAt(pos.x, pos.z, pos.y)) {
@@ -968,7 +1041,7 @@ async function start(hotData) {
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
     const dt = Math.min(clock.getDelta(), 0.05);
-    update(dt);
+    if (!paused) update(dt);
     renderer.render(scene, camera);
   });
 }

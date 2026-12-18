@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { fbm, smooth, clamp, rng, lerp, easeOutBack, easeInOut } from './util.js';
 import { glowTexture } from './textures.js';
 import { buildChunk, C, CH, terrainH, zoneOf, setSeed } from './city.js';
@@ -43,6 +44,62 @@ function archShape(w, h) {
   return s;
 }
 
+// fusionne les maillages fixes d'un groupe, par matériau : beaucoup moins d'appels de dessin
+export function mergeStatic(root, skip) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const groups = new Map();
+  root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.visible || o.userData.dynamic || Array.isArray(o.material)) return;
+    if (skip && skip(o)) return;
+    for (let q = o.parent; q && q !== root; q = q.parent) if (q.userData.dynamic || !q.visible) return;
+    if (o.matrixWorld.determinant() < 0) return;
+    const key = o.material.uuid + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(o);
+  });
+  const m4 = new THREE.Matrix4();
+  let saved = 0;
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const mat = list[0].material;
+    const need = ['position', 'normal'];
+    if (mat.map || mat.bumpMap || mat.normalMap || mat.alphaMap) need.push('uv');
+    if (mat.vertexColors) need.push('color');
+    const indexed = list.every(o => o.geometry.index);
+    const geos = [];
+    for (const o of list) {
+      let g = o.geometry.clone();
+      if (!indexed && g.index) g = g.toNonIndexed();
+      for (const n of Object.keys(g.attributes)) if (!need.includes(n)) g.deleteAttribute(n);
+      g.morphAttributes = {};
+      if (!g.attributes.normal) g.computeVertexNormals();
+      const cnt = g.attributes.position.count;
+      if (need.includes('uv') && !g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(cnt * 2), 2));
+      if (need.includes('color') && !g.attributes.color) g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(cnt * 3).fill(1), 3));
+      for (const n of need) {
+        const a = g.attributes[n];
+        if (!a || (!a.isInterleavedBufferAttribute && !a.normalized && a.array instanceof Float32Array)) continue;
+        const out = new Float32Array(a.count * a.itemSize);
+        for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) out[i * a.itemSize + c] = a.getComponent(i, c);
+        g.setAttribute(n, new THREE.BufferAttribute(out, a.itemSize));
+      }
+      g.clearGroups();
+      g.applyMatrix4(m4.multiplyMatrices(inv, o.matrixWorld));
+      geos.push(g);
+    }
+    const merged = mergeGeometries(geos, false);
+    geos.forEach(g => g.dispose());
+    if (!merged) continue;
+    const m = new THREE.Mesh(merged, mat);
+    m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow;
+    root.add(m);
+    for (const o of list) o.parent.remove(o);
+    saved += list.length - 1;
+  }
+  return saved;
+}
+
 function mesh(geo, mat, cast = true, recv = true) {
   const m = new THREE.Mesh(geo, mat);
   m.castShadow = cast; m.receiveShadow = recv;
@@ -55,6 +112,8 @@ export function buildWorld(scene, T, ctx, M) {
   const occluders = [];
   const interactables = [];
   const updaters = [];
+  let chunkUpd = updaters; // animations du morceau de ville en cours de construction
+  const scenery = [];      // décor fixe de la place, fusionné en mode duel
   const R = rng(7);
   const addCircle = (x, z, r, hgt = 2.4) => statics.push({ x0: x - r, x1: x + r, z0: z - r, z1: z + r, y0: -1, y1: hgt });
   const addBox = () => {};
@@ -145,7 +204,7 @@ export function buildWorld(scene, T, ctx, M) {
     const g = new THREE.Group();
     g.position.set(-6.5, 0, 7);
     g.rotation.y = 0.35;
-    scene.add(g);
+    scene.add(g); scenery.push(g);
     const soilMat = new THREE.MeshStandardMaterial({ color: '#8a6446', map: T.soil, roughness: 1 });
     const bed = block(4.4, 0.16, 3.2, soilMat, 0.08, 1);
     bed.castShadow = false;
@@ -221,7 +280,7 @@ export function buildWorld(scene, T, ctx, M) {
     const r = rng(seed);
     const g = new THREE.Group();
     g.position.set(x, groundHeight(x, z), z);
-    scene.add(g);
+    scene.add(g); scenery.push(g);
     const bark = new THREE.MeshStandardMaterial({ color: '#7c6a58', roughness: 1 });
     const t1 = mesh(new THREE.CylinderGeometry(0.16, 0.26, 1.6, 8), bark);
     t1.position.y = 0.8; t1.rotation.z = 0.12;
@@ -271,7 +330,7 @@ export function buildWorld(scene, T, ctx, M) {
     const g = new THREE.Group();
     g.position.set(x, groundHeight(x, z) - 0.05, z);
     g.rotation.y = r() * Math.PI * 2;
-    scene.add(g);
+    scene.add(g); scenery.push(g);
     const tg = new THREE.CylinderGeometry(0.15, 0.24, H, 10, 14);
     const p = tg.attributes.position;
     const col = new Float32Array(p.count * 3);
@@ -288,6 +347,7 @@ export function buildWorld(scene, T, ctx, M) {
     trunk.position.y = H / 2;
     g.add(trunk);
     const crown = new THREE.Group();
+    crown.userData.dynamic = true; // les palmes bougent au vent
     crown.position.set(lean, H, 0);
     g.add(crown);
     const fg = frondGeom(2.3);
@@ -397,6 +457,7 @@ export function buildWorld(scene, T, ctx, M) {
     const k = cx + ',' + cz;
     if (chunks.has(k)) return;
     const c = buildChunk(cx, cz, M);
+    c.upd = []; chunkUpd = c.upd;
     scene.add(c.group);
     c.solids.forEach(s => addSolid(s, k));
     const ds = [];
@@ -430,6 +491,8 @@ export function buildWorld(scene, T, ctx, M) {
       if (p.type === 'palm') cityPalm(c.group, p.x, p.y, p.z, k);
       if (p.type === 'fig') cityFig(c.group, p.x, p.y, p.z, k);
     }
+    chunkUpd = updaters;
+    mergeStatic(c.group);
     chunks.set(k, c);
   }
   function unloadChunk(k) {
@@ -506,7 +569,8 @@ export function buildWorld(scene, T, ctx, M) {
     const g = new THREE.Group(); g.position.set(p.x, p.y, p.z);
     for (let k = 0; k < 3; k++) { const t = new THREE.Mesh(new THREE.TorusGeometry(p.r - k * 0.35, 0.09, 8, 48), copper); t.rotation.set(k * 0.9, k * 0.6, 0); t.castShadow = true; g.add(t); }
     parent.add(g);
-    updaters.push((dt, t) => { g.children.forEach((c, k) => { c.rotation.y += dt * (0.15 + k * 0.08); c.rotation.x += dt * 0.05 * (k - 1); }); });
+    g.userData.dynamic = true;
+    chunkUpd.push((dt, t) => { g.children.forEach((c, k) => { c.rotation.y += dt * (0.15 + k * 0.08); c.rotation.x += dt * 0.05 * (k - 1); }); });
   }
   function ring(parent, p) {
     const t = new THREE.Mesh(new THREE.TorusGeometry(p.r, p.r * 0.09, 12, 64), copper);
@@ -516,14 +580,16 @@ export function buildWorld(scene, T, ctx, M) {
     const t2 = new THREE.Mesh(new THREE.TorusGeometry(p.r * 0.78, p.r * 0.03, 8, 64), new THREE.MeshStandardMaterial({ color: '#7ff0ff', emissive: '#3ad8ff', emissiveIntensity: 1.2 }));
     t2.position.copy(t.position);
     parent.add(t2);
-    updaters.push((dt, tt) => { t2.rotation.z = tt * 0.2; });
+    t2.userData.dynamic = true;
+    chunkUpd.push((dt, tt) => { t2.rotation.z = tt * 0.2; });
   }
   function crystal(parent, p) {
     const m = new THREE.Mesh(crystalGeo, p.color ? cmat(p.color) : crystalMat);
     m.scale.set(p.s * 0.6, p.s * 1.3, p.s * 0.6);
     m.position.set(p.x, p.y + (p.hang ? -p.s * 1.1 : p.s * 1.3), p.z);
     parent.add(m);
-    updaters.push((dt, t) => { m.rotation.y = t * 0.6 + p.x; });
+    m.userData.dynamic = true;
+    chunkUpd.push((dt, t) => { m.rotation.y = t * 0.6 + p.x; });
   }
   function cityFig(parent, x, y, z, k) {
     const g = new THREE.Group();
@@ -712,6 +778,7 @@ export function buildWorld(scene, T, ctx, M) {
 
   function update(dt, t, night) {
     updaters.forEach(u => u(dt, t));
+    for (const c of chunks.values()) if (c.upd) for (const u of c.upd) u(dt, t);
     lamps.forEach((l, i) => {
       const lit = S.lamps[i];
       l.flame.visible = lit;
@@ -748,5 +815,6 @@ export function buildWorld(scene, T, ctx, M) {
     if (a) for (const s of a) if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1 && y >= s.y0 && y <= s.y1) return true;
     return y < terrainH(x, z);
   }
-  return { reseed, blockedAt, solidAt, solidHit, addSolid, removeSolids, occluders, interactables, update, applyState, solidsNear, groundAt, streamAround, chunks, cells, ck, cellOf };
+  function mergeScenery() { let n = 0; for (const g of scenery) n += mergeStatic(g, o => occluders.includes(o)); return n; }
+  return { mergeScenery, reseed, blockedAt, solidAt, solidHit, addSolid, removeSolids, occluders, interactables, update, applyState, solidsNear, groundAt, streamAround, chunks, cells, ck, cellOf };
 }
