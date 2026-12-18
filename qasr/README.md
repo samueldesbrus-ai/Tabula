@@ -37,7 +37,7 @@ npm ci          # installe three 0.170.0 et esbuild 0.28.2, versions figées dan
 npm run build   # = esbuild src/main.js --bundle --minify --format=iife --outfile=game.js
 ```
 
-Avec ces versions, le `game.js` reconstruit est identique octet pour octet au `game.js` publié (SHA-256 `438cb484e61ad3c2155fcfac56a22472ad38e817820b8e3362e98064a1691237` pour la version du 18 décembre 2026).
+Avec ces versions, le `game.js` reconstruit est identique octet pour octet au `game.js` publié (SHA-256 `342d86942f1bac953425389c2bd7bee68fde9dd801fdfc4c00a5b468659f7af7` pour la version du 18 décembre 2026).
 
 Si un modèle de `assets/models/` change, régénérer les fichiers encodés :
 
