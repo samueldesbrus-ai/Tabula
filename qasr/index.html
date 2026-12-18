@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Qasr</title>
-<meta name="claude:search" content="Qasr est un jeu d'exploration calme en 3D dans le navigateur : on se promène dans un village du désert aux maisons de terre crue arrondies, sous un soleil qui décline vers le crépuscule. On peut réparer le puits, remettre une porte bleue sur ses gonds, arroser un jardin, allumer des lampes et cueillir figues et dattes. Vue à la troisième personne, joystick tactile, ambiance paisible et silencieuse.">
+<meta name="claude:search" content="Qasr est un jeu de duel au drapeau en 3D dans le navigateur : chacun cache son drapeau dans une ville fortifiée du désert, cherche celui du rival, le vole et le rapporte au sien. Pistolet à rayons, constructions, leurre, sonar, solo contre un bot ou duel en ligne avec un code de salle. Commandes tactiles et clavier.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Marcellus&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -32,9 +32,11 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 #sunIcon.dusk{background:#ff8a5a;box-shadow:0 0 12px #ff6a3a}
 #sunIcon.dawn{background:#ffc9a0;box-shadow:0 0 10px #ffa27a}
 #sunIcon.moon{background:transparent;box-shadow:inset -4px -1px 0 0 #e8ecff}
+#menuBtn{pointer-events:auto;width:44px;height:44px;border-radius:22px;background:var(--glass);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(243,226,196,.25);display:grid;place-items:center;margin-right:-2px}
 #journalBtn{pointer-events:auto;min-height:44px;padding:0 16px;border-radius:22px;background:var(--glass);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-weight:500;font-size:15px;border:1px solid rgba(243,226,196,.25)}
 </style>
 <div id="top">
+  <button id="menuBtn" aria-label="Menu" hidden><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#f3e2c4" stroke-width="2.2" stroke-linecap="round"><path d="M9 6v12M15 6v12"/></svg></button>
   <div id="brand">Qasr</div>
   <div id="clock"><span id="sunIcon"></span><span id="phase">Jour 1</span></div>
   <button id="journalBtn" aria-label="Ouvrir le carnet">Carnet</button>
@@ -229,6 +231,16 @@ body.intro>*:not(#intro):not(canvas):not(script){visibility:hidden}
 .item button:disabled{opacity:.4}
 .item button.on{background:#ffe14a}
 .sect{margin:14px 0 2px;font:600 13px system-ui,sans-serif;opacity:.8;text-align:left}
+.set{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:2px 0;border-top:1px solid rgba(243,226,196,.12);font-size:15px;text-align:left}
+.set input[type=range]{width:46%;accent-color:#e7b46a;height:32px}
+.set input[type=checkbox]{width:26px;height:26px;accent-color:#e7b46a}
+.seg{display:flex;gap:4px}.seg button{min-height:40px;padding:0 10px;border-radius:20px;border:1.5px solid rgba(243,226,196,.4);font-size:13px}.seg button.on{background:#f3e2c4;color:#2a1a10}
+.note{display:block;opacity:.7;font-size:12px;text-align:left;margin:2px 0 4px}
+.mrow{display:flex;gap:8px;margin:8px 0}
+.mbtn{flex:1;min-height:46px;border-radius:23px;border:1.5px solid rgba(243,226,196,.4);font-size:14px;font-weight:500}
+.mbtn.big{background:#f3e2c4;color:#2a1a10;font-weight:600;font-size:16px}.mbtn.warn{color:#ffb0a0;border-color:rgba(255,140,120,.5)}
+.how{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid rgba(243,226,196,.12);text-align:left}
+.how i{font-style:normal;font-size:28px;width:38px;text-align:center}.how b{display:block;font-size:15px}.how small{display:block;opacity:.8;font-size:13px;line-height:1.35}
 .rank{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid rgba(243,226,196,.12);text-align:left}
 .rank b{width:28px}.rank span{flex:1}.rank.me{color:#ffe14a}
 #lives{position:fixed;left:calc(env(safe-area-inset-left) + 14px);top:calc(env(safe-area-inset-top) + 58px);font-size:20px;letter-spacing:2px;pointer-events:none;filter:drop-shadow(0 1px 4px rgba(0,0,0,.5))}
@@ -244,7 +256,7 @@ body.intro>*:not(#intro):not(canvas):not(script){visibility:hidden}
     <div id="outfits"></div>
     <div id="colors"></div>
     <div id="shopRow"><button id="shopBtn">🛍️ Bazar <b id="walletTxt"></b></button><button id="boardBtn">🏆 Classement</button></div>
-    <div id="modes"><button data-m="solo">Contre le rival</button><button data-m="net">Duel en ligne</button></div>
+    <div id="modes"><button data-m="guide">Apprendre</button><button data-m="solo">Solo</button><button data-m="net">Duel en ligne</button></div>
     <div id="levels"><button>Rival facile</button><button>Normal</button><button>Coriace</button></div>
     <div id="netbox" hidden>
       <button id="create" class="big">Créer une salle</button>
