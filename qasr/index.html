@@ -24,7 +24,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 <div id="pad"></div>
 
 <style>
-#top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 14px) 0 calc(env(safe-area-inset-left) + 14px);pointer-events:none;text-shadow:0 1px 8px rgba(40,20,5,.45)}
+#top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 12px) calc(env(safe-area-inset-right) + 14px) 58px calc(env(safe-area-inset-left) + 14px);pointer-events:none;background:linear-gradient(180deg,rgba(26,13,5,.5),rgba(26,13,5,.22) 60%,rgba(26,13,5,0));text-shadow:0 1px 8px rgba(40,20,5,.45)}
 #brand{font:28px/1 Marcellus,serif;letter-spacing:.04em}
 #clock{display:flex;align-items:center;gap:8px;font-size:14px;opacity:.92;margin-right:auto}
 #sunIcon{width:14px;height:14px;border-radius:50%;background:#ffe9b8;box-shadow:0 0 10px #ffd27a}
@@ -104,7 +104,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 #lookRing.on{opacity:.8}
 .tuto{position:fixed;pointer-events:none;font:600 13px/1.25 system-ui,sans-serif;color:#f3e2c4;background:rgba(42,26,16,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);padding:7px 11px;border-radius:14px;text-align:center;animation:tutoP 2.4s ease-in-out infinite}
 #tutoMove{left:calc(env(safe-area-inset-left) + 14px);bottom:calc(env(safe-area-inset-bottom) + 270px);max-width:150px}
-#tutoLook{right:calc(env(safe-area-inset-right) + 92px);top:24%;max-width:170px}
+#tutoLook{right:calc(env(safe-area-inset-right) + 86px);top:31%;max-width:140px}
 #tutoLook i{display:block;font-style:normal;font-size:20px;animation:swipe 1.6s ease-in-out infinite}
 @keyframes swipe{0%,100%{transform:translateX(-18px)}50%{transform:translateX(18px)}}
 @keyframes tutoP{0%,100%{opacity:.95}50%{opacity:.6}}
@@ -192,7 +192,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 body.intro>*:not(#intro):not(canvas):not(script){visibility:hidden}
 #enter{min-height:52px;padding:0 34px;border-radius:26px;background:#f3e2c4;color:var(--ink);font-weight:600;font-size:17px;box-shadow:0 10px 30px rgba(40,20,5,.35)}
 #hint{display:block;margin-top:18px;font-size:13px;opacity:.85}
-@media (orientation:portrait){#action{right:calc(env(safe-area-inset-right) + 14px);bottom:calc(env(safe-area-inset-bottom) + 22px);flex-direction:row;align-items:center}#moves{bottom:calc(env(safe-area-inset-bottom) + 128px)}}
+@media (orientation:portrait){#toast{font-size:15px;padding:8px 14px;max-width:min(78vw,420px)}#actLabel{font-size:14px;max-width:44vw;padding:6px 11px}.tuto{font-size:12px;opacity:.9}#action{right:calc(env(safe-area-inset-right) + 14px);bottom:calc(env(safe-area-inset-bottom) + 22px);flex-direction:row;align-items:center}#moves{bottom:calc(env(safe-area-inset-bottom) + 128px)}}
 #buildBtn{position:relative}#buildBtn b{position:absolute;right:-4px;top:-4px;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:#f3e2c4;color:#2a1a10;font:700 12px/22px system-ui,sans-serif}
 #buildBtn.on{background:rgba(233,180,122,.9);border-color:#ffe0b0}
 #buildBar{position:fixed;left:calc(env(safe-area-inset-left) + 10px);top:calc(env(safe-area-inset-top) + 172px);display:flex;flex-direction:column;gap:7px;align-items:flex-start}
