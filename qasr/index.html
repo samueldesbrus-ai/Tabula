@@ -50,7 +50,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 <style>
 #status{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 50px);transform:translateX(-50%);max-width:88vw;padding:6px 14px;border-radius:12px;background:rgba(36,71,122,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:14px;text-align:center;pointer-events:none}
 #crosshair{position:fixed;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;pointer-events:none;opacity:.85}
-#compass{position:fixed;left:calc(env(safe-area-inset-left) + 14px);top:calc(env(safe-area-inset-top) + 56px);width:58px;text-align:center;pointer-events:none;font-size:12px}
+#compass{position:fixed;left:calc(env(safe-area-inset-left) + 14px);top:calc(env(safe-area-inset-top) + 90px);width:58px;text-align:center;pointer-events:none;font-size:12px}
 #compass .dial{width:46px;height:46px;margin:0 auto;border-radius:50%;background:rgba(36,71,122,.5);border:1.5px solid rgba(243,226,196,.45);display:grid;place-items:center}
 #needle{width:0;height:0;border-left:7px solid transparent;border-right:7px solid transparent;border-bottom:20px solid #66e6ff;transition:transform .1s}
 #endScreen{position:fixed;inset:0;display:grid;place-items:center;background:rgba(20,12,6,.55);text-align:center}
@@ -114,6 +114,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 #jumpBtn{width:76px!important;height:76px!important}
 </style>
 <div id="timer" hidden>8:00</div>
+<div id="lives">❤️❤️❤️</div>
 <div id="gadgets"><button id="sonarBtn" aria-label="Sonar"><span>📡</span><small>Sonar</small></button><button id="decoyBtn" aria-label="Leurre"><span>🚩</span><small>Leurre</small></button></div>
 <div id="alertFx"></div><div id="ptsFx"></div><div id="shieldIco" hidden>🛡️</div>
 <div id="buildBar" hidden><div id="buildMat"></div></div>
@@ -177,7 +178,7 @@ body.intro>*:not(#intro):not(canvas):not(script){visibility:hidden}
 @media (orientation:portrait){#action{right:calc(env(safe-area-inset-right) + 14px);bottom:calc(env(safe-area-inset-bottom) + 22px);flex-direction:row;align-items:center}#moves{bottom:calc(env(safe-area-inset-bottom) + 128px)}}
 #buildBtn{position:relative}#buildBtn b{position:absolute;right:-4px;top:-4px;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:#f3e2c4;color:#2a1a10;font:700 12px/22px system-ui,sans-serif}
 #buildBtn.on{background:rgba(233,180,122,.9);border-color:#ffe0b0}
-#buildBar{position:fixed;left:calc(env(safe-area-inset-left) + 10px);top:calc(env(safe-area-inset-top) + 138px);display:flex;flex-direction:column;gap:7px;align-items:flex-start}
+#buildBar{position:fixed;left:calc(env(safe-area-inset-left) + 10px);top:calc(env(safe-area-inset-top) + 172px);display:flex;flex-direction:column;gap:7px;align-items:flex-start}
 #buildBar button{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 12px 0 8px;border-radius:23px;background:rgba(42,26,16,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1.5px solid rgba(243,226,196,.3);font-size:14px}
 #buildBar button i{font-style:normal;font-size:20px;width:26px;text-align:center}
 #buildBar button small{opacity:.8;font-size:12px}
@@ -215,6 +216,8 @@ body.intro>*:not(#intro):not(canvas):not(script){visibility:hidden}
 .sect{margin:14px 0 2px;font:600 13px system-ui,sans-serif;opacity:.8;text-align:left}
 .rank{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid rgba(243,226,196,.12);text-align:left}
 .rank b{width:28px}.rank span{flex:1}.rank.me{color:#ffe14a}
+#lives{position:fixed;left:calc(env(safe-area-inset-left) + 14px);top:calc(env(safe-area-inset-top) + 58px);font-size:20px;letter-spacing:2px;pointer-events:none;filter:drop-shadow(0 1px 4px rgba(0,0,0,.5))}
+#lives.hit{animation:tutoP .3s 3}
 </style>
 <div id="intro">
   <div class="itop">
