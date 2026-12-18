@@ -34,6 +34,12 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === '/') return json({ site: 'Tabula', forum: true });
     if (url.pathname.startsWith('/api/')) return env.FORUM.get(env.FORUM.idFromName('forum')).fetch(req);
+    // salles de jeu en temps réel (Qasr) : /salle/<jeu>/<CODE>, en WebSocket
+    const m = url.pathname.match(/^\/salle\/([a-z0-9-]{2,20})\/([A-Za-z0-9]{3,8})$/);
+    if (m) {
+      if (req.headers.get('Upgrade') !== 'websocket') return json({ erreur: 'WebSocket attendu' }, 426);
+      return env.SALLE.get(env.SALLE.idFromName(m[1] + ':' + m[2].toUpperCase())).fetch(req);
+    }
     return json({ erreur: 'introuvable' }, 404);
   },
 };
@@ -267,4 +273,42 @@ export class Forum {
     this.sql.exec('UPDATE sujets SET epingle = ? WHERE id = ?', s.epingle ? 0 : 1, +b.id);
     return { ok: true, epingle: !s.epingle };
   }
+}
+
+
+// ---------------------------------------------------------------
+// Salle de jeu : relais temps réel entre quelques joueurs (6 au plus).
+// Chaque joueur envoie son état complet ; la salle le renvoie aux autres
+// avec son identifiant. Rien n'est gardé : une salle vide s'éteint.
+// ---------------------------------------------------------------
+export class Salle {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
+  async fetch(req) {
+    const socks = this.ctx.getWebSockets();
+    if (socks.length >= 6) return new Response('Salle pleine', { status: 429 });
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    const peer = 'p' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+    this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ peer });
+    server.send(JSON.stringify({ moi: peer }));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  diffuse(from, txt) {
+    for (const ws of this.ctx.getWebSockets()) if (ws !== from) { try { ws.send(txt); } catch (e) { /* parti */ } }
+  }
+  async webSocketMessage(ws, msg) {
+    if (typeof msg !== 'string' || msg.length > 8000) return;
+    const { peer } = ws.deserializeAttachment() || {};
+    if (!peer) return;
+    let d; try { d = JSON.parse(msg); } catch (e) { return; }
+    if (d && d.bonjour) this.diffuse(ws, JSON.stringify({ bonjour: peer }));
+    else if (d && d.p && typeof d.p === 'object') this.diffuse(ws, JSON.stringify({ peer, p: d.p }));
+  }
+  async webSocketClose(ws) {
+    const { peer } = ws.deserializeAttachment() || {};
+    if (peer) this.diffuse(ws, JSON.stringify({ parti: peer }));
+    try { ws.close(); } catch (e) {}
+  }
+  async webSocketError(ws) { return this.webSocketClose(ws); }
 }

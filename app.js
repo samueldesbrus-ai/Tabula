@@ -34,7 +34,7 @@ const JEUX = [
     id: 'qasr', nom: 'Qasr', genre: 'Cache-cache et drapeau', couleur: 'var(--c-qasr)',
     image: 'img/qasr.webp', icone: 'img/qasr-ic.webp', pos: 'center 45%',
     pitch: 'Une ville fortifiée de terre crue au milieu du désert. Cache ton drapeau, traque ton rival, vole le sien et rapporte-le chez toi.',
-    infos: ['Solo contre un rival', '3 niveaux de difficulté', 'Téléphone et ordi'],
+    infos: ['Solo ou duel en ligne', 'Constructions', 'Téléphone et ordi'],
     url: 'qasr/',
   },
 ];
