@@ -137,7 +137,7 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
   <button id="shootBtn" aria-label="Tirer"><svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h12l2-2h3v6h-3l-2-2H9l-1.5 6H4.5L6 11H3z" fill="#2fd6e6" stroke="#0d3a46" stroke-width="1.3"/><circle cx="21" cy="10" r="1.6" fill="#7dffcf"/><path d="M8 9V7.5h4V9" stroke="#ffc94a" stroke-width="1.6"/></svg></button>
   <button id="buildBtn" aria-label="Construire"><svg viewBox="0 0 24 24" fill="#e9b47a" stroke="#5a3418" stroke-width="1.1" stroke-linejoin="round"><rect x="3" y="14" width="8" height="5"/><rect x="13" y="14" width="8" height="5"/><rect x="7" y="8" width="10" height="5"/></svg><b id="matCount">0</b></button>
   <button id="rollBtn" aria-label="Roulade"><svg viewBox="0 0 24 24" fill="none" stroke="#f3e2c4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-3-6.2"/><path d="M20 4v5h-5"/><circle cx="12" cy="12" r="2.2" fill="#f3e2c4"/></svg></button>
-  <button id="runBtn" aria-label="Courir"><svg viewBox="0 0 24 24" fill="none" stroke="#f3e2c4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="4" r="2"/><path d="M6 21l4-6 3 2 2-5"/><path d="M8 10l3-3 4 1 3 4"/><path d="M15 12l-2 5"/></svg></button>
+  <button id="runBtn" aria-label="Courir" hidden><svg viewBox="0 0 24 24" fill="none" stroke="#f3e2c4" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="4" r="2"/><path d="M6 21l4-6 3 2 2-5"/><path d="M8 10l3-3 4 1 3 4"/><path d="M15 12l-2 5"/></svg></button>
   <button id="jumpBtn" aria-label="Sauter"><svg viewBox="0 0 24 24" fill="none" stroke="#f3e2c4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg></button>
 </div>
 <div id="action" hidden>
@@ -193,7 +193,7 @@ body.intro>*:not(#intro):not(canvas):not(script){visibility:hidden}
 #enter{min-height:52px;padding:0 34px;border-radius:26px;background:#f3e2c4;color:var(--ink);font-weight:600;font-size:17px;box-shadow:0 10px 30px rgba(40,20,5,.35)}
 #hint{display:block;margin-top:18px;font-size:13px;opacity:.85}
 @media (orientation:portrait){#toast{font-size:15px;padding:8px 14px;max-width:min(78vw,420px)}#actLabel{font-size:14px;max-width:44vw;padding:6px 11px}.tuto{font-size:12px;opacity:.9}#action{right:calc(env(safe-area-inset-right) + 14px);bottom:calc(env(safe-area-inset-bottom) + 22px);flex-direction:row;align-items:center}#moves{bottom:calc(env(safe-area-inset-bottom) + 128px)}}
-#buildBtn{position:relative}#buildBtn b{position:absolute;right:-4px;top:-4px;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:#f3e2c4;color:#2a1a10;font:700 12px/22px system-ui,sans-serif}
+#runBtn[hidden]{display:none}#buildBtn{position:relative}#buildBtn b{position:absolute;right:-4px;top:-4px;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:#f3e2c4;color:#2a1a10;font:700 12px/22px system-ui,sans-serif}
 #buildBtn.on{background:rgba(233,180,122,.9);border-color:#ffe0b0}
 #buildBar{position:fixed;left:calc(env(safe-area-inset-left) + 10px);top:calc(env(safe-area-inset-top) + 172px);display:flex;flex-direction:column;gap:7px;align-items:flex-start}
 #buildBar button{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 12px 0 8px;border-radius:23px;background:rgba(42,26,16,.5);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1.5px solid rgba(243,226,196,.3);font-size:14px}
