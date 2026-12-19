@@ -777,11 +777,6 @@ function facade(R, side, x0, x1, z0, z1, base, top, info, G, sol, doors, special
         else { const x0_ = face - out[0] * 0.32, x1_ = face - out[0] * 1.4; G.wood.box(Math.min(x0_, x1_), base, u - 0.66, Math.max(x0_, x1_), base + 2.2, u - 0.6, dc, 0.35, 0, false); }
       }
       if (rr(83) < 0.3) pnt(-1.05, 1.05, base, base + 2.75, FRESCO.doorway, 0.85 + rr(84) * 0.15); // encadrement badigeonné, passé
-      if (rr(9) < 0.18) {
-        const yy = base + 2.0, a2 = u - 1.0;
-        props.push({ type: 'crystal', x: along ? a2 : face + out[0] * 0.18, y: yy, z: along ? face + out[2] * 0.18 : a2, s: 0.22 });
-        place([-1.08, -0.92], yy - 0.15, yy, 0, 0.22, G.metal, col('#b87333'));
-      }
       // banc maçonné à côté de la porte (on peut s'y asseoir)
       if (rr(4) < 0.45) {
         place([0.85, 1.75], base, base + 0.45, 0, 0.45, G.plaster, col(info.tint));
@@ -970,7 +965,6 @@ function ruins(bi, bj, cx, cz, G, sol, props) {
     for (const dx of [-1.6, 1.6]) { G.plaster.box(x + dx - 0.45, y, z - 0.45, x + dx + 0.45, y + 4.6, z + 0.45, stone, 0.45, 0, false); sol(x + dx - 0.45, y - 1, z - 0.45, x + dx + 0.45, y + 4.6, z + 0.45); }
     G.plaster.box(x - 2.4, y + 4.6, z - 0.55, x + 2.4, y + 5.4, z + 0.55, stone, 0.45, 0, false);
     sol(x - 2.4, y + 4.6, z - 0.55, x + 2.4, y + 5.4, z + 0.55);
-    props.push({ type: 'crystal', x, y: y + 4.55, z, s: 0.35, hang: true });
   } else {
     const x = cx - 4, z = cz + 5, y = terrainH(x, z) - 0.3;
     for (let k = 0; k < 6; k++) {
@@ -988,7 +982,6 @@ function obelisk(x, y, z, G, sol, props) {
   G.metal.box(x - 0.4, y + 0.6, z - 0.4, x + 0.4, y + 6, z + 0.4, cu, 0.5, 0, false);
   for (const yy of [1.6, 3.2, 4.8]) G.metal.box(x - 0.5, y + yy, z - 0.5, x + 0.5, y + yy + 0.18, z + 0.5, col('#8a5a2a'), 0.5, 0, false);
   sol(x - 0.45, y, z - 0.45, x + 0.45, y + 6, z + 0.45);
-  props.push({ type: 'crystal', x, y: y + 6.0, z, s: 0.8 });
 }
 
 // escalier : direction de la rue voisine plus haute d'un niveau (ou null)

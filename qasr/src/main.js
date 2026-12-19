@@ -234,7 +234,7 @@ async function start(hotData) {
   const PITCH_MIN = -0.95, PITCH_MAX = 1.2; // regard : jusqu'à ~55° vers le haut, ~70° vers le bas
   const target = new THREE.Vector3();
   const ray = new THREE.Raycaster();
-  let takeoffY = 0, grabUsed = false;
+  let takeoffY = 0, grabUsed = false, jumpT = -9, runJump = false;
   const aimY = () => (portrait ? 0.24 : 0.12); // hauteur du viseur (coordonnées écran, 0 = centre)
   let seatT = null, stuckT = 0, indoorK = 0, heroFade = 1, fadeModel = null;
   const fillIn = new THREE.PointLight('#ffd9a8', 0, 9, 1.4);
@@ -914,6 +914,12 @@ async function start(hotData) {
       // vraiment en haut (et pas devant une fenêtre) : plus de mur non plus au-dessus de la tête
       const L = !wallAt(fx, fz, pos.y + 1.9) && findLanding(fx, fz, pos.y - 0.6, pos.y + 2.2);
       if (L) return mantleTo(L);
+      // paroi en retrait (rocher, gradins) : on suit la surface au lieu de lâcher
+      const w2 = wallAt(fx, fz, pos.y + 1.25, 1.25);
+      if (w2 && w2.nx === wall.nx && w2.nz === wall.nz) {
+        if (w2.nx) pos.x = (w2.nx > 0 ? w2.s.x1 : w2.s.x0) + w2.nx * 0.34; else pos.z = (w2.nz > 0 ? w2.s.z1 : w2.s.z0) + w2.nz * 0.34;
+        wall = w2; return;
+      }
       if (!wallAt(fx, fz, pos.y + 0.4)) return endWall();     // le mur s'arrête : on lâche
     }
     // descendu jusqu'au sol
@@ -1065,14 +1071,18 @@ async function start(hotData) {
     if (jumpQueued) {
       jumpQueued = false;
       if (player.sitting) { player.sitting = false; seatT = null; }
-      else if (grounded && !ctx.busy && !game.stunned()) { vy = 6.6; grounded = false; player.jump(); sfx('step', 1.6); if (aides.grab === undefined && ctx.time > 20) setTimeout(() => tip('grab', 'Saute vers un mur en poussant le joystick : tu t’y accroches, puis tu grimpes.'), 900); }
+      else if (grounded && !ctx.busy && !game.stunned()) { vy = 6.6; grounded = false; jumpT = ctx.time; runJump = speed > 5; player.jump(); sfx('step', 1.6); if (aides.grab === undefined && ctx.time > 20) setTimeout(() => tip('grab', 'Saute vers un mur en poussant le joystick : tu t’y accroches, puis tu grimpes.'), 900); }
       else if (wall) { if (stamina > 0.15 && leap <= 0) { leap = 0.25; stamina -= 0.18; player.climb = 2; sfx('step', 1.3); } }
-      else if (!grounded && !climb && !grabUsed) { grabUsed = true; tryGrab(); }
+      else if (!grounded && !climb && !grabUsed) {
+        grabUsed = true;
+        // double saut en pleine course, sans rebord à saisir : grand saut et salto avant
+        if (!tryGrab() && runJump && ctx.time - jumpT < 0.6 && !game.stunned()) { vy = 10.5; speed = Math.max(speed, 6.8); player.flip(0.75); sfx('roll', 1.2); feel?.('hook'); }
+      }
     }
     // en l'air en poussant vers un mur : on s'y accroche (sauter sur un mur = s'agripper)
     if (!wall && !climb && !hook && !grounded && airTime > 0.12 && vy < 3 && mag > 0.5 && !game.stunned()) {
       const hx = Math.sin(heading_), hz = Math.cos(heading_);
-      if (vx * hx + vz * hz > 0.6) { const w = wallAt(hx, hz, pos.y + 1.1, 0.5); if (w && w.s.y1 - pos.y > 1.6) startWall(w); }
+      if (vx * hx + vz * hz > 0.6) { const w = wallAt(hx, hz, pos.y + 1.1, 0.5) || wallAt(hx, hz, pos.y + 1.1, 1.1) || wallAt(hx, hz, pos.y + 0.6, 1.1); if (w && Math.max(w.s.y1, world.groundAt(pos.x + hx * 1.2, pos.z + hz * 1.2, pos.y, 12)) - pos.y > 1.6) startWall(w); } // la hauteur de toute la paroi (rocher en gradins compris)
     }
     // endurance : elle revient au sol
     if (grounded && !wall) { stamina = Math.min(1, stamina + dt * 0.45); if (stamina > 0.35) exhausted = false; }

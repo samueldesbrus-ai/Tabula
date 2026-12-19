@@ -318,6 +318,7 @@ export class Hero {
   }
   reload() { this.ready(); if (this.A.Pistol_Reload) this.play('Pistol_Reload', 1.3, 0.1); }
   jump() { this.play('Jump_Start', 0.35, 0.05); }
+  flip(d = 0.75) { this.flipT = this.flipD = d; }
   land(hard) { if (hard) this.play('Jump_Land', 0.45, 0.05); }
 
   // pose d'escalade : chaque membre est orienté dans l'espace (haut, vers le mur, côté),
@@ -385,6 +386,12 @@ export class Hero {
     this.root.updateMatrixWorld(true);
     if (this.climb === 2) this.climbPhase = (this.climbPhase || 0) + dt * 1.5;
     if (W.climb > 0.01) this.climbPose(W.climb);
+    // salto avant : un tour complet autour des hanches
+    if (this.flipT > 0) {
+      this.flipT = Math.max(0, this.flipT - dt);
+      const k = 1 - this.flipT / this.flipD, e = k < 0.5 ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k), th = e * Math.PI * 2, c = 0.95;
+      this.model.rotation.x = th; this.model.position.set(0, c - c * Math.cos(th), -c * Math.sin(th));
+    } else if (this.model.rotation.x) { this.model.rotation.x = 0; this.model.position.set(0, 0, 0); }
     const hand = this.B.hand_r.getWorldPosition(new THREE.Vector3());
     this.root.worldToLocal(hand);
     this.bucketHolder.position.copy(hand);
