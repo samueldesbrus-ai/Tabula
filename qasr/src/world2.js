@@ -541,15 +541,23 @@ export function buildWorld(scene, T, ctx, M) {
     }
     g.computeVertexNormals();
     const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * p.s, uv.getY(i) * p.s * 0.6);
+    g.rotateY(r() * 6); // rotation posée dans la géométrie : les volumes de collision suivent la vraie forme
     const m = new THREE.Mesh(g, rockMat);
     m.position.set(p.x, p.y - 0.2, p.z);
-    m.rotation.y = r() * 6;
     m.castShadow = true; m.receiveShadow = true;
     parent.add(m);
-    const H = p.s * sy * 1.2 + p.s * 0.25 * sy, W = p.s * 0.72;
-    for (let t = 0; t < 3; t++) {
-      const f = 1 - t * 0.28;
-      addSolid({ x0: p.x - W * sx * f * 0.9, x1: p.x + W * sx * f * 0.9, z0: p.z - W * sz * f * 0.9, z1: p.z + W * sz * f * 0.9, y0: p.y - 1 + (H * t) / 3, y1: p.y - 0.2 + (H * (t + 1)) / 3 * 0.92, seat: p.s < 1.6 && t === 2 }, k);
+    // collision : quatre tranches horizontales, chacune à la taille réelle du rocher à cette hauteur
+    // (rognée de 20 cm au plus : un rocher est rond, une boîte a des coins)
+    const ya = g.attributes.position; let ymin = Infinity, ymax = -Infinity;
+    for (let i = 0; i < ya.count; i++) { const y = ya.getY(i); if (y < ymin) ymin = y; if (y > ymax) ymax = y; }
+    const N = p.s > 2.5 ? 7 : 4, hb = (ymax - ymin) / N;
+    for (let t = 0; t < N; t++) {
+      const lo = ymin + hb * t, hi = lo + hb;
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      for (let i = 0; i < ya.count; i++) { const y = ya.getY(i); if (y < lo - 0.05 || y > hi + 0.05) continue; const x = ya.getX(i), z = ya.getZ(i); if (x < x0) x0 = x; if (x > x1) x1 = x; if (z < z0) z0 = z; if (z > z1) z1 = z; }
+      if (x0 > x1) continue;
+      const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2, wx = hx - Math.min(hx * 0.15, 0.2), wz = hz - Math.min(hz * 0.15, 0.2);
+      addSolid({ x0: p.x + cx - wx, x1: p.x + cx + wx, z0: p.z + cz - wz, z1: p.z + cz + wz, y0: p.y - 0.2 + (t ? lo : lo - 1), y1: p.y - 0.2 + hi * (t === N - 1 ? 0.97 : 1), seat: p.s < 1.6 && t === N - 1 }, k);
     }
   }
   // cristaux lumineux (touche rétro-antique-SF)
