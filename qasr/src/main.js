@@ -228,7 +228,7 @@ async function start(hotData) {
 
   // ---------- joueur & caméra ----------
   const pos = new THREE.Vector3(0, 0, 5.5);
-  let heading_ = Math.PI, speed = 0, vy = 0, grounded = true, sprint = false, airTime = 0;
+  let heading_ = Math.PI, speed = 0, vy = 0, grounded = true, sprint = false, airTime = 0, fullT = 0;
   let yaw = 0, pitch = 0.3, dist = 4.6, camDist = 4.6, lastLook = -10, camPitch = 0.3, portrait = false, distTouched = false;
   let sideK = 1; const _t2 = new THREE.Vector3(), _t3 = new THREE.Vector3(), _o = new THREE.Vector3();
   const PITCH_MIN = -0.95, PITCH_MAX = 1.2; // regard : jusqu'à ~55° vers le haut, ~70° vers le bas
@@ -1037,7 +1037,9 @@ async function start(hotData) {
       const fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = Math.cos(yaw), rz = -Math.sin(yaw);
       vx = fx * my + rx * mx; vz = fz * my + rz * mx;
       const l = Math.hypot(vx, vz); vx /= l; vz /= l;
-      const run = sprint || keys.has('ShiftLeft') || keys.has('ShiftRight');
+      // course automatique : joystick poussé à fond un instant
+      fullT = !kb && mag > 0.93 ? fullT + dt : 0;
+      const run = sprint || fullT > 0.45 || keys.has('ShiftLeft') || keys.has('ShiftRight');
       targetSpeed = (run ? 6.3 : kb ? 2.9 : lerp(1.2, 3.8, smooth(0.1, 0.95, mag))) * game.carryMul();
       const hd = Math.atan2(vx, vz);
       let diff = Math.atan2(Math.sin(hd - heading_), Math.cos(hd - heading_));

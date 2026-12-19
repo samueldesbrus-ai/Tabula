@@ -14,7 +14,8 @@ export const PIECES = {
   porte: { label: 'Porte', cost: { brique: 2, bois: 3 }, hp: 4, icon: '⌂' },
   meur: { label: 'Meurtrière', cost: { brique: 4, bois: 1 }, hp: 4, icon: '⊟' },
 };
-export const ORDER = ['mur', 'rampe', 'sol', 'porte', 'meur'];
+// construction simplifiée : un mur pour se protéger, un sol pour monter ou franchir
+export const ORDER = ['mur', 'sol'];
 export const RES = { brique: '🧱', bois: '🪵' };
 export const costText = c => Object.entries(c).map(([k, n]) => n + RES[k]).join(' ');
 export const canPay = (have, c) => Object.entries(c).every(([k, n]) => (have[k] || 0) >= n);
