@@ -268,7 +268,7 @@ export function createGame(E) {
     if (who === 'me' && (E.dodging?.() || S.inv > 0)) return;
     if (who === 'bot' && B.inv > 0) return;
     if (who === 'me') {
-      S.lives--; sfx('wood'); player.flash(0.12);
+      S.lives--; S.lifeT = 0; sfx('wood'); player.flash(0.12);
       E.feel?.('hurt', from ? Math.atan2(from.x - pos.x, from.z - pos.z) : null);
       setTimeout(() => E.tip?.('roll', 'La roulade ⟳ te rend intouchable un court instant : roule quand le rival tire.'), 3800);
       if (S.lives > 0) { S.meStun = 0.5; player.gesture(0.5, 'reach'); toast(S.lives === 1 ? 'Touché ! Plus qu’une vie.' : `Touché ! Encore ${S.lives} vies.`); }
@@ -280,7 +280,7 @@ export function createGame(E) {
       ui.lives?.(S.lives);
       if (NET) NET.dirty = true;
     } else {
-      B.lives = (B.lives ?? LIVES) - 1;
+      B.lives = (B.lives ?? LIVES) - 1; B.lifeT = 0;
       if (B.lives > 0) { B.stun = 0.5; bot.gesture(0.5, 'reach'); }
       else {
         drop('bot'); B.lives = LIVES; B.inv = 2.5; B.stun = 1.2; addPts(20); toast('Rival éliminé ! Il repart de chez lui.');
@@ -369,7 +369,7 @@ export function createGame(E) {
   function playerShoot(aimDir, assist) {
     if (S.meStun > 0 || S.meCd > 0 || S.phase === 'end' || S.phase === 'lobby' || S.reload > 0) return false;
     if (S.ammo <= 0) { S.reload = RELOAD; player.reload(); return false; }
-    S.meCd = SHOT_CD; S.ammo--;
+    S.meCd = SHOT_CD; S.ammo--; S.ammoT = 0;
     const from = pos.clone().add(new THREE.Vector3(0, 1.5, 0));
     // visée assistée : si le rival est proche du viseur, la pierre file vers lui
     const chest = B.pos.clone().add(new THREE.Vector3(0, 1.1, 0));
@@ -401,6 +401,11 @@ export function createGame(E) {
     S.t += dt;
     S.meCd = Math.max(0, S.meCd - dt);
     if (S.reload > 0) { S.reload -= dt; if (S.reload <= 0) { S.ammo = AMMO; sfx('reload'); } }
+    // munitions : une balle revient toutes les 0,7 s dès qu'on cesse de tirer 1,5 s
+    else if (S.ammo < AMMO) { S.ammoT = (S.ammoT || 0) + dt; if (S.ammoT > 2.2) { S.ammo++; S.ammoT = 1.5; } }
+    // vies : une vie revient toutes les 15 s sans être touché (pour le rival aussi)
+    if (S.lives < LIVES) { S.lifeT = (S.lifeT || 0) + dt; if (S.lifeT > 15) { S.lives++; S.lifeT = 0; ui.lives?.(S.lives); toast('Une vie revient.', 1.4); } }
+    if (!NET && (B.lives ?? LIVES) < LIVES) { B.lifeT = (B.lifeT || 0) + dt; if (B.lifeT > 15) { B.lives++; B.lifeT = 0; } }
     ui.ammo(S.ammo, S.reload > 0 ? 1 - S.reload / RELOAD : 1);
     if (S.meStun > 0) S.meStun -= dt;
     if (S.inv > 0) S.inv -= dt;
